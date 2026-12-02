@@ -30,6 +30,7 @@ export async function cmdExpiry(
         assets,
         project,
         dryRun: options.dryRun,
+        auditDir: ctx.vault.auditDir,
       });
       success(result, ctx.json);
       return;
@@ -45,6 +46,7 @@ export async function cmdExpiry(
       project: options.project,
       expiresAt: options.expiresAt,
       dryRun: options.dryRun,
+      auditDir: ctx.vault.auditDir,
     });
     success(result, ctx.json);
   } catch (err) {

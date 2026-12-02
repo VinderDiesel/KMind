@@ -4,8 +4,8 @@ Effect levels: `read` | `write` | `sensitive`
 
 | Tool | Effect | Description |
 |:---|:---|:---|
-| `kmind_search` | read | Hybrid search; pass `k-YYYY-MM-DD-NNN` or `k-YYYY-MM-DD-NNN-<4hex>` for exact id lookup; manual captures ranked above session dumps |
-| `kmind_pack` | read | **ADR-002 Context Pack:** focus + ego + anchors + `anchorImpact` (callers + co-cites, ADR-003) + problem status (structured recall for Agents; not LLM answers). Prefer over raw search when answering from vault |
+| `kmind_search` | read | Hybrid search; pass `k-YYYY-MM-DD-NNN` or `k-YYYY-MM-DD-NNN-<4hex>` for exact id lookup; manual captures ranked above session dumps. Default view hides deprecated, expired, and superseded cards. `includeStale=true` keeps them. `asOf` is an ISO datetime historical view. Exact id still returns a stale card with `stale: true` |
+| `kmind_pack` | read | **ADR-002 Context Pack:** focus + ego + anchors + `anchorImpact` (callers + co-cites, ADR-003) + problem status (structured recall for Agents; not LLM answers). Prefer over raw search when answering from vault. Query resolution uses the same freshness filter as search. Exact id of a stale card is returned with a hint |
 | `kmind_get` | read | Fetch one asset by exact id (prefer over search when id is known) |
 | `kmind_related` | read | Related assets by graph |
 | `kmind_problem_status` | read | Problem resolution: `open` / `addressed` / `verified` via `solves` + `verifies` |

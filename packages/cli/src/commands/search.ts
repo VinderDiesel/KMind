@@ -9,7 +9,13 @@ import { success } from '../exit.js';
 export async function cmdSearch(
   ctx: AppContext,
   query: string,
-  options: { type?: string; limit?: number; project?: string },
+  options: {
+    type?: string;
+    limit?: number;
+    project?: string;
+    includeStale?: boolean;
+    asOf?: string;
+  },
 ): Promise<void> {
   const engine = createQueryEngine(ctx.vault, ctx.store);
   const results = await engine.search({
@@ -17,6 +23,8 @@ export async function cmdSearch(
     type: options.type as KnowledgeType | undefined,
     project: options.project,
     limit: options.limit ?? 10,
+    includeStale: options.includeStale,
+    asOf: options.asOf,
     source: 'cli',
   });
   if (ctx.json) {
@@ -29,7 +37,7 @@ export async function cmdSearch(
   }
   for (const r of results) {
     process.stdout.write(
-      `[${r.score.toFixed(3)}] ${r.asset.id} ${r.asset.title} (${r.matchedBy.join(',')})\n`,
+      `[${r.score.toFixed(3)}] ${r.asset.id} ${r.asset.title} (${r.matchedBy.join(',')})${r.stale ? ' stale' : ''}\n`,
     );
   }
 }

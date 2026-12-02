@@ -2,6 +2,7 @@
   "files": [],
   "references": [
     { "path": "./packages/shared" },
+    { "path": "./packages/freshness-judge" },
     { "path": "./packages/core" },
     { "path": "./packages/mcp-server" },
     { "path": "./packages/cli" },

@@ -7,5 +7,8 @@
   },
   "include": ["src/**/*.ts"],
   "exclude": ["src/**/*.test.ts", "dist"],
-  "references": [{ "path": "../shared" }]
+  "references": [
+    { "path": "../freshness-judge" },
+    { "path": "../shared" }
+  ]
 }

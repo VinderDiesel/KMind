@@ -71,7 +71,7 @@ export async function cmdSuggestCapture(
       links,
       anchors,
     },
-    { store: ctx.store, assetTypes: ctx.assetTypes },
+    { store: ctx.store, assetTypes: ctx.assetTypes, vault: ctx.vault },
   );
 
   if (ctx.json) {

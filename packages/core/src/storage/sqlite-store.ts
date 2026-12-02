@@ -130,6 +130,44 @@ export class SqliteStore {
   /**
    * Inbound edges to a target id, optionally filtered by relation type.
    */
+  /**
+   * Ids that are the target of a `supersedes` edge.
+   * When `asOf` is set, only superseders recorded at or before that instant count.
+   */
+  async listSupersededIds(ids: string[], asOf?: Date): Promise<Set<string>> {
+    const unique = [
+      ...new Set(
+        ids.filter(
+          (id) => typeof id === 'string' && id.length > 0 && id.length <= 80,
+        ),
+      ),
+    ];
+    const out = new Set<string>();
+    const cutoff = asOf?.getTime();
+    const chunkSize = 50;
+    for (let i = 0; i < unique.length; i += chunkSize) {
+      const chunk = unique.slice(i, i + chunkSize);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const sql = `SELECT r.to_id AS to_id, a.timestamp AS timestamp
+        FROM relations r
+        JOIN knowledge_assets a ON a.id = r.from_id
+        WHERE r.relation_type = 'supersedes' AND r.to_id IN (${placeholders})`;
+      const rows = this.db.prepare(sql).all(...chunk) as Array<{
+        to_id: string;
+        timestamp: string;
+      }>;
+      for (const row of rows) {
+        if (cutoff === undefined) {
+          out.add(row.to_id);
+          continue;
+        }
+        const ts = Date.parse(row.timestamp);
+        if (Number.isFinite(ts) && ts <= cutoff) out.add(row.to_id);
+      }
+    }
+    return out;
+  }
+
   async getInboundRelations(
     toId: string,
     relationType?: string,

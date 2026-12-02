@@ -10,6 +10,7 @@ export default defineConfig({
     },
     include: [
       'packages/**/src/**/*.test.ts',
+      'packages/freshness-judge/train/**/*.test.ts',
       'tests/**/*.test.ts',
     ],
     coverage: {
@@ -29,6 +30,10 @@ export default defineConfig({
   resolve: {
     alias: {
       '@kmind/shared': path.resolve(__dirname, 'packages/shared/src/index.ts'),
+      '@kmind/freshness-judge': path.resolve(
+        __dirname,
+        'packages/freshness-judge/src/index.ts',
+      ),
       '@kmind/core': path.resolve(__dirname, 'packages/core/src/index.ts'),
     },
   },

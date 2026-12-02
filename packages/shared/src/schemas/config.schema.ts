@@ -110,6 +110,21 @@ export const KMindConfigSchema = z.object({
     })
     .default({}),
   /**
+   * Fact freshness on knowledge cards. Missing judge weights keep the rule path.
+   */
+  freshness: z
+    .object({
+      /** Drop deprecated, expired, and superseded cards from search/pack. */
+      filterStale: z.boolean().default(true),
+      /** Title Jaccard at or above this suggests supersede when a conflict word hits. */
+      supersedeScore: z.number().min(0).max(1).default(0.55),
+      /** Minimum model confidence before a silent rule is filled in. */
+      modelConfidence: z.number().min(0).max(1).default(0.75),
+      /** Directory containing weights.json. Default walks cwd for the package artifact. */
+      modelDir: z.string().max(1000).optional(),
+    })
+    .default({}),
+  /**
    * ADR-003: Codegraph CLI adapter (symbol survival + pack callers).
    * Does not read `.codegraph/` SQLite from core.
    */

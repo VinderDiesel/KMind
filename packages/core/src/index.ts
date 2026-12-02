@@ -117,6 +117,18 @@ export {
   type ExpiredAssetBrief,
 } from './lifecycle/retire-expired.js';
 export {
+  isCurrent,
+  isCurrentView,
+  isVisibleAt,
+  parseAsOf,
+  retiredAtOf,
+} from './lifecycle/freshness.js';
+export {
+  loadFreshnessRuntime,
+  type FreshnessRuntime,
+} from './lifecycle/freshness-runtime.js';
+export { appendFreshnessAudit } from './observability/freshness-audit.js';
+export {
   createCliCodegraphClient,
   symbolNameMatches,
   filePathMatches,

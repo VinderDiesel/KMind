@@ -342,6 +342,8 @@ program
   .option('--type <t>', 'Knowledge type filter')
   .option('--limit <n>', 'Max results', '10')
   .option('--project <name>', 'Project filter')
+  .option('--include-stale', 'Include deprecated, expired, and superseded cards')
+  .option('--as-of <iso>', 'Historical view at an ISO datetime')
   .action(async (query, cmdOpts) => {
     const opts = program.opts<{ json?: boolean; vault?: string }>();
     try {
@@ -350,6 +352,8 @@ program
         type: cmdOpts.type,
         limit: Number(cmdOpts.limit),
         project: cmdOpts.project,
+        includeStale: Boolean(cmdOpts.includeStale),
+        asOf: cmdOpts.asOf,
       });
       ctx.store.close();
     } catch (err) {
@@ -366,6 +370,8 @@ program
   .option('--project <name>', 'Project filter')
   .option('--depth <n>', 'Ego hop depth (1-3)', '1')
   .option('--neighbor-cap <n>', 'Max neighborhood nodes', '24')
+  .option('--include-stale', 'Keep stale cards when resolving by query')
+  .option('--as-of <iso>', 'Historical view at an ISO datetime')
   .action(async (query, cmdOpts) => {
     const opts = program.opts<{ json?: boolean; vault?: string }>();
     try {
@@ -377,6 +383,8 @@ program
         project: cmdOpts.project,
         depth: Number(cmdOpts.depth),
         neighborCap: Number(cmdOpts.neighborCap),
+        includeStale: Boolean(cmdOpts.includeStale),
+        asOf: cmdOpts.asOf,
       });
       ctx.store.close();
     } catch (err) {

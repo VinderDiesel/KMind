@@ -29,6 +29,16 @@ export const MCP_TOOLS: McpToolDef[] = [
         },
         project: { type: 'string' },
         limit: { type: 'number', default: 10 },
+        includeStale: {
+          type: 'boolean',
+          description:
+            'Include deprecated, expired, and superseded cards. Default false.',
+        },
+        asOf: {
+          type: 'string',
+          description:
+            'ISO datetime. Return cards that were current at that time.',
+        },
       },
       required: ['query'],
     },
@@ -84,6 +94,14 @@ export const MCP_TOOLS: McpToolDef[] = [
           type: 'number',
           default: 24,
           description: 'Max neighborhood nodes',
+        },
+        includeStale: {
+          type: 'boolean',
+          description: 'Keep stale cards when resolving by query. Exact id still returns the card.',
+        },
+        asOf: {
+          type: 'string',
+          description: 'ISO datetime historical view for focus selection.',
         },
       },
     },
@@ -319,7 +337,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'kmind_capture_suggest',
     description:
-      'ADR-002 smart-write suggestions (read): duplicates, type retype (do not default architecture_design), hub related, solves/verifies links, missing anchors, quality preview; proposedCapture includes guidance/scaffold. Show to human; on confirm merge suggestion.apply into kmind_capture (re-send = accept). Does not write.',
+      'ADR-002 smart-write suggestions (read): duplicates, freshness (supersede suggestion, no auto write), type retype (do not default architecture_design), hub related, solves/verifies links, missing anchors, quality preview; proposedCapture includes guidance/scaffold. Show to human; on confirm merge suggestion.apply into kmind_capture (re-send = accept). Does not write.',
     effect: 'read',
     inputSchema: {
       type: 'object',

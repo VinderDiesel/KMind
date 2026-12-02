@@ -13,6 +13,7 @@ import type { Vault } from '../storage/vault.js';
 import type { SqliteStore } from '../storage/sqlite-store.js';
 import type { OntologyRegistry } from '../ontology/ontology-registry.js';
 import type { OntologyEvolver } from '../ontology/ontology-evolver.js';
+import { appendFreshnessAudit } from '../observability/freshness-audit.js';
 import type { AssetTypeRegistry } from '../asset-types/registry.js';
 import { BlobStore } from '../storage/blob-store.js';
 import { createPipeline, type CompileResult } from '../compiler/pipeline.js';
@@ -174,6 +175,20 @@ export async function captureKnowledgeCard(
     assetId = after
       .filter((a) => a.title === title)
       .sort((a, b) => b.timestamp.localeCompare(a.timestamp))[0]?.id;
+  }
+
+  if (assetId) {
+    for (const link of links) {
+      if (link.relation !== 'supersedes') continue;
+      await appendFreshnessAudit(deps.vault.auditDir, {
+        kind: 'outcome',
+        action: 'capture_supersedes',
+        project,
+        title,
+        candidateId: link.id,
+        replacementId: assetId,
+      });
+    }
   }
 
   return {

@@ -4,6 +4,7 @@ import type {
   KnowledgeStatus,
   KnowledgeType,
 } from '@kmind/shared';
+import type { FreshnessJudge } from '@kmind/freshness-judge';
 import type { BuildContextPackOptions } from './context-pack.js';
 
 export interface SearchQuery {
@@ -19,6 +20,14 @@ export interface SearchQuery {
    * (e.g. `cli` | `mcp` | `ui`).
    */
   source?: string;
+  /** Keep deprecated, expired, and superseded cards in the current view. */
+  includeStale?: boolean;
+  /** ISO datetime. Historical view; skips model downrank. */
+  asOf?: string;
+  /**
+   * Injected judge. `null` forces rules. Omit to load the artifact when present.
+   */
+  judge?: FreshnessJudge | null;
 }
 
 export interface SearchResult {
@@ -26,6 +35,8 @@ export interface SearchResult {
   score: number;
   matchedBy: Array<'fulltext' | 'semantic' | 'graph' | 'structured' | 'id'>;
   highlights?: string[];
+  /** True when an exact id lookup is outside the current or as-of view. */
+  stale?: boolean;
 }
 
 export interface QueryEngine {

@@ -14,6 +14,8 @@ export async function cmdPack(
     type?: string;
     depth?: number;
     neighborCap?: number;
+    includeStale?: boolean;
+    asOf?: string;
   },
 ): Promise<void> {
   const engine = createQueryEngine(ctx.vault, ctx.store);
@@ -24,6 +26,8 @@ export async function cmdPack(
     type: options.type as never,
     depth: options.depth,
     neighborCap: options.neighborCap,
+    includeStale: options.includeStale,
+    asOf: options.asOf,
     source: 'cli',
   });
   if (ctx.json) {

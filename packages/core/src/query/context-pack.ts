@@ -6,6 +6,7 @@ import {
   type KnowledgeAsset,
   type PackAssetBrief,
 } from '@kmind/shared';
+import type { FreshnessJudge } from '@kmind/freshness-judge';
 import { extractCodeAnchors, readCodeAnchors } from '../compiler/code-anchors.js';
 import type { SqliteStore } from '../storage/sqlite-store.js';
 import { buildEgoGraph } from './ego.js';
@@ -15,6 +16,8 @@ import { semanticSearch } from './semantic.js';
 import { graphNeighborhoodSearch } from './graph.js';
 import { getProblemStatus } from './problem-status.js';
 import type { SearchQuery } from './types.js';
+import { applyReadFreshness } from '../lifecycle/apply-freshness.js';
+import { isCurrentView, isVisibleAt, parseAsOf } from '../lifecycle/freshness.js';
 
 export interface BuildContextPackOptions {
   /** Exact asset id (k-YYYY-MM-DD-NNN). Wins over query when both set. */
@@ -48,6 +51,13 @@ export interface BuildContextPackOptions {
   coCiteLimit?: number;
   /** Inject client for tests. */
   codegraphClient?: import('../codegraph/types.js').CodegraphClient;
+  /** Keep stale cards when resolving by query. Exact id still returns the card. */
+  includeStale?: boolean;
+  /** ISO datetime historical view. */
+  asOf?: string;
+  filterStale?: boolean;
+  judge?: FreshnessJudge | null;
+  modelConfidence?: number;
 }
 
 const ID_RE = KnowledgeAssetIdPattern;
@@ -91,10 +101,15 @@ export async function buildContextPack(
       project: options.project,
       type: options.type,
       limit: Math.max(altLimit + 1, 6),
+      includeStale: options.includeStale,
+      asOf: options.asOf,
+      filterStale: options.filterStale,
+      judge: options.judge,
+      modelConfidence: options.modelConfidence,
     });
     if (hits.length === 0) {
       return emptyPack(query, [
-        'No search hits — try another query or capture the knowledge first',
+        '当前视图无有效知识卡 — 可传 includeStale 或 asOf，或先 capture',
       ]);
     }
     focusAsset = hits[0]!.asset;
@@ -116,6 +131,21 @@ export async function buildContextPack(
     return emptyPack(undefined, ['Provide id or query']);
   }
 
+  const openedById =
+    Boolean(id && ID_RE.test(id)) || Boolean(query && ID_RE.test(query));
+  if (openedById) {
+    const asOf = options.asOf ? parseAsOf(options.asOf) : undefined;
+    const superseded = await store.listSupersededIds([focusAsset.id], asOf);
+    const visible = asOf
+      ? isVisibleAt(focusAsset, asOf, superseded)
+      : isCurrentView(focusAsset, new Date(), superseded);
+    if (!visible) {
+      hints.push(
+        `已失效：${focusAsset.id}「${focusAsset.title}」不在当前有效视图`,
+      );
+    }
+  }
+
   const focus = toBrief(focusAsset, bodyMax);
   const codeAnchors = mergeAnchors(focusAsset);
 
@@ -123,12 +153,16 @@ export async function buildContextPack(
     depth,
     nodeCap: neighborCap,
   });
+  const neighborIds = (ego?.nodes ?? [])
+    .map((n) => n.id)
+    .filter((nid) => nid !== focusAsset.id);
+  const visibleNeighbors = await visibleIdSet(store, neighborIds, options);
   const neighborhood = ego
     ? {
         depth: ego.depth,
         truncated: ego.truncated,
         nodes: ego.nodes
-          .filter((n) => n.id !== focusAsset!.id)
+          .filter((n) => n.id !== focusAsset.id && visibleNeighbors.has(n.id))
           .map((n) => ({
             id: n.id,
             title: n.title,
@@ -137,7 +171,11 @@ export async function buildContextPack(
             project: n.project,
             hasCodeAnchors: n.hasCodeAnchors,
           })),
-        links: ego.links,
+        links: ego.links.filter(
+          (link) =>
+            (link.source === focusAsset.id || visibleNeighbors.has(link.source)) &&
+            (link.target === focusAsset.id || visibleNeighbors.has(link.target)),
+        ),
       }
     : null;
 
@@ -166,9 +204,14 @@ export async function buildContextPack(
   }
 
   const relatedIds = await store.getRelated(focusAsset.id, 1);
+  const visibleRelated = await visibleIdSet(
+    store,
+    relatedIds.filter((rid) => rid !== focusAsset.id).slice(0, 12),
+    options,
+  );
   const related: PackAssetBrief[] = [];
   for (const rid of relatedIds.slice(0, 12)) {
-    if (rid === focusAsset.id) continue;
+    if (rid === focusAsset.id || !visibleRelated.has(rid)) continue;
     const a = await store.getAsset(rid);
     if (a) related.push(toBrief(a, Math.min(bodyMax, 600)));
   }
@@ -304,15 +347,22 @@ function needsAnchors(type: string): boolean {
   );
 }
 
-async function runHybrid(store: SqliteStore, q: SearchQuery) {
+async function runHybrid(
+  store: SqliteStore,
+  q: SearchQuery & {
+    filterStale?: boolean;
+    modelConfidence?: number;
+  },
+) {
   const limit = q.limit ?? 10;
+  const fetchLimit = Math.min(40, Math.max(limit, limit * 4));
   const [fulltext, semantic] = await Promise.all([
-    fulltextSearch(store, { ...q, limit }),
-    semanticSearch(store, { ...q, limit }),
+    fulltextSearch(store, { ...q, limit: fetchLimit }),
+    semanticSearch(store, { ...q, limit: fetchLimit }),
   ]);
   const seedIds = fulltext.slice(0, 3).map((r) => r.asset.id);
   const graph = await graphNeighborhoodSearch(store, seedIds, 1);
-  return hybridSearch({ fulltext, semantic, graph })
+  const fused = hybridSearch({ fulltext, semantic, graph })
     .map((r) => {
       if (r.asset.source.terminal === 'manual') {
         return { ...r, score: r.score * 1.35 };
@@ -322,6 +372,37 @@ async function runHybrid(store: SqliteStore, q: SearchQuery) {
       }
       return r;
     })
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit);
+    .sort((a, b) => b.score - a.score);
+  return (
+    await applyReadFreshness(store, fused, {
+      asOf: q.asOf,
+      includeStale: q.includeStale,
+      filterStale: q.filterStale,
+      judge: q.judge,
+      modelConfidence: q.modelConfidence,
+    })
+  ).slice(0, limit);
+}
+
+async function visibleIdSet(
+  store: SqliteStore,
+  ids: string[],
+  options: BuildContextPackOptions,
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  if (options.includeStale && !options.asOf) return new Set(ids);
+  if (options.filterStale === false && !options.asOf) return new Set(ids);
+  const asOf = options.asOf ? parseAsOf(options.asOf) : undefined;
+  const now = new Date();
+  const superseded = await store.listSupersededIds(ids, asOf);
+  const kept = new Set<string>();
+  for (const id of ids) {
+    const asset = await store.getAsset(id);
+    if (!asset) continue;
+    const visible = asOf
+      ? isVisibleAt(asset, asOf, superseded)
+      : isCurrentView(asset, now, superseded);
+    if (visible) kept.add(id);
+  }
+  return kept;
 }

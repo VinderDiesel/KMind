@@ -2,6 +2,7 @@ import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { createJudge, WeightsSchema } from '@kmind/freshness-judge';
 import { createKnowledgeAsset, resetFactoryCounters } from '@kmind/shared';
 import { createVault } from '../storage/vault.js';
 import { SqliteStore } from '../storage/sqlite-store.js';
@@ -118,5 +119,112 @@ describe('buildCaptureSuggestions', () => {
     );
     const typeSug = report.suggestions.find((s) => s.kind === 'type');
     expect(typeSug?.message).toMatch(/禁止默认 architecture_design|请显式/);
+  });
+
+  it('given conflict wording when suggest then freshness rule and no write', async () => {
+    const existing = createKnowledgeAsset({
+      id: 'k-2026-01-01-010',
+      title: 'frontend stack choice react',
+      project: 'demo',
+      body: 'use react 18 for the web client today',
+    });
+    await store.upsertAsset(existing);
+    const before = await store.countAssets();
+    const report = await buildCaptureSuggestions(
+      {
+        title: 'frontend stack choice vue',
+        project: 'demo',
+        type: 'best_practice',
+        content: 'the web client was migrated to vue and the decision changed',
+      },
+      { store, judge: null },
+    );
+    const fresh = report.suggestions.find((s) => s.kind === 'freshness');
+    expect(fresh?.decidedBy).toBe('rule');
+    expect(fresh?.apply.links?.[0]).toEqual({
+      id: existing.id,
+      relation: 'supersedes',
+    });
+    expect(await store.countAssets()).toBe(before);
+  });
+
+  it('given identical title when suggest then skipCapture', async () => {
+    const existing = createKnowledgeAsset({
+      id: 'k-2026-01-01-011',
+      title: 'frontend stack choice',
+      project: 'demo',
+    });
+    await store.upsertAsset(existing);
+    const report = await buildCaptureSuggestions(
+      {
+        title: 'frontend stack choice',
+        project: 'demo',
+        type: 'best_practice',
+        content: 'same decision restated with extra words',
+      },
+      { store, judge: null },
+    );
+    const dup = report.suggestions.find((s) => s.kind === 'duplicate');
+    expect(dup?.apply.skipCapture).toBe(true);
+    expect(dup?.apply.preferExistingId).toBe(existing.id);
+  });
+
+  it('given silent rule and fixture weights when suggest then model fills freshness', async () => {
+    const existing = createKnowledgeAsset({
+      id: 'k-2026-01-01-012',
+      title: 'frontend stack choice react',
+      project: 'demo',
+      body: 'use react 18 for the web client today',
+    });
+    await store.upsertAsset(existing);
+    const judge = createJudge(
+      WeightsSchema.parse({
+        version: 1,
+        inputDim: 9,
+        hiddenDim: 1,
+        labels: ['unrelated', 'duplicate', 'supersedes'],
+        w1: [0, 0, 0, 0, 0, 10, 0, 0, 0],
+        b1: [0],
+        w2: [0, 0, 1],
+        b2: [0, 0, 0],
+      }),
+    );
+    const report = await buildCaptureSuggestions(
+      {
+        title: 'frontend stack choice vue',
+        project: 'demo',
+        type: 'best_practice',
+        content: 'use vue for the web client today',
+      },
+      { store, judge },
+    );
+    const fresh = report.suggestions.find((s) => s.kind === 'freshness');
+    expect(fresh?.decidedBy).toBe('model');
+    expect(fresh?.apply.links?.[0]?.relation).toBe('supersedes');
+  });
+
+  it('given rule hit and disagreeing model when suggest then rule stands', async () => {
+    const existing = createKnowledgeAsset({
+      id: 'k-2026-01-01-013',
+      title: 'frontend stack choice react',
+      project: 'demo',
+      body: 'use react 18 for the web client today',
+    });
+    await store.upsertAsset(existing);
+    const judge = {
+      score: () => ({ label: 'duplicate' as const, confidence: 0.99 }),
+    };
+    const report = await buildCaptureSuggestions(
+      {
+        title: 'frontend stack choice vue',
+        project: 'demo',
+        type: 'best_practice',
+        content: 'the web client was migrated to vue and the decision changed',
+      },
+      { store, judge },
+    );
+    const fresh = report.suggestions.filter((s) => s.kind === 'freshness');
+    expect(fresh).toHaveLength(1);
+    expect(fresh[0]?.decidedBy).toBe('rule');
   });
 });

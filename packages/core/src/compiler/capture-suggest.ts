@@ -1,13 +1,21 @@
 import {
+  hasConflictKeyword,
+  titleSimilarity,
+  type FreshnessJudge,
+  type PairText,
+} from '@kmind/freshness-judge';
+import {
   CAPTURE_SUGGEST_VERSION,
   CaptureSuggestReportSchema,
   type AssetLink,
   type CaptureSuggestReport,
   type CaptureSuggestion,
   type CodeAnchor,
+  type KnowledgeAsset,
   type KnowledgeType,
 } from '@kmind/shared';
 import type { SqliteStore } from '../storage/sqlite-store.js';
+import type { Vault } from '../storage/vault.js';
 import type { AssetTypeRegistry } from '../asset-types/registry.js';
 import { HeuristicClassifier } from './classifier.js';
 import {
@@ -16,6 +24,8 @@ import {
   isOverviewTitle,
 } from './capture-quality.js';
 import { fulltextSearch } from '../query/fulltext.js';
+import { appendFreshnessAudit } from '../observability/freshness-audit.js';
+import { loadFreshnessRuntime } from '../lifecycle/freshness-runtime.js';
 
 export interface CaptureSuggestInput {
   content: string;
@@ -34,6 +44,14 @@ export interface CaptureSuggestInput {
 export interface CaptureSuggestDeps {
   store: SqliteStore;
   assetTypes?: AssetTypeRegistry;
+  /** When set, loads judge weights and writes audit/freshness. */
+  vault?: Vault;
+  /** `null` forces rules. Omit with `vault` to load the artifact. */
+  judge?: FreshnessJudge | null;
+  dedupThreshold?: number;
+  supersedeScore?: number;
+  modelConfidence?: number;
+  auditDir?: string;
 }
 
 /**
@@ -49,6 +67,13 @@ export async function buildCaptureSuggestions(
   const related = [...(input.related ?? [])];
   const links = [...(input.links ?? [])];
   const anchors = normalizeAnchors(input.anchors);
+  const runtime = deps.vault ? await loadFreshnessRuntime(deps.vault) : null;
+  const judge = deps.judge !== undefined ? deps.judge : (runtime?.judge ?? null);
+  const dedupThreshold = deps.dedupThreshold ?? runtime?.dedupThreshold ?? 0.92;
+  const supersedeScore = deps.supersedeScore ?? runtime?.supersedeScore ?? 0.55;
+  const modelConfidence =
+    deps.modelConfidence ?? runtime?.modelConfidence ?? 0.75;
+  const auditDir = deps.auditDir ?? deps.vault?.auditDir;
 
   const classifier = new HeuristicClassifier(deps.assetTypes);
   // Heuristic WITHOUT typeHint — typeHint would short-circuit and hide mislabels.
@@ -65,30 +90,86 @@ export async function buildCaptureSuggestions(
   let seq = 1;
   const nextId = (kind: string) => `sug-${kind}-${seq++}`;
 
-  // —— Duplicates ——
+  // —— Duplicates and freshness ——
   const hits = await fulltextSearch(deps.store, {
     query: title.slice(0, 120) || content.slice(0, 80),
     project,
     limit: 8,
   });
-  for (const h of hits.slice(0, 3)) {
-    if (h.score < 0.35) continue;
-    const sameTitle =
-      normalizeTitle(h.asset.title) === normalizeTitle(title) ||
-      h.asset.title.includes(title.slice(0, 16)) ||
-      title.includes(h.asset.title.slice(0, 16));
-    if (!sameTitle && h.score < 0.55) continue;
-    suggestions.push({
-      id: nextId('dup'),
-      kind: 'duplicate',
-      message: `疑似重复：${h.asset.id}「${h.asset.title}」(score=${h.score.toFixed(2)}) — 确认后可跳过新建或 supersedes`,
-      confidence: Math.min(0.95, 0.5 + h.score * 0.4),
-      apply: {
-        skipCapture: sameTitle && h.score >= 0.6,
-        preferExistingId: h.asset.id,
-        related: related.includes(h.asset.id) ? undefined : [h.asset.id],
-      },
-    });
+  for (const h of hits.slice(0, 8)) {
+    const sim = titleSimilarity(title, h.asset.title);
+    const sameTitle = normalizeTitle(h.asset.title) === normalizeTitle(title);
+    const keywordHit = hasConflictKeyword(`${title}\n${content}`);
+    const candidateText = `${h.asset.context.decision}\n${h.asset.body}`.slice(0, 500);
+    const differs =
+      normalizeTitle(candidateText) !== normalizeTitle(content.slice(0, 500));
+    let rule: 'duplicate' | 'supersede' | 'none' = 'none';
+    if (sameTitle || sim >= dedupThreshold) {
+      rule = 'duplicate';
+      suggestions.push({
+        id: nextId('dup'),
+        kind: 'duplicate',
+        decidedBy: 'rule',
+        message: `疑似重复：${h.asset.id}「${h.asset.title}」(title=${sim.toFixed(2)}) — 确认后可跳过新建或 supersedes`,
+        confidence: Math.min(0.95, 0.5 + sim * 0.4),
+        apply: {
+          skipCapture: true,
+          preferExistingId: h.asset.id,
+          related: related.includes(h.asset.id) ? undefined : [h.asset.id],
+        },
+      });
+    } else if (sim >= supersedeScore && keywordHit && differs) {
+      rule = 'supersede';
+      suggestions.push({
+        id: nextId('fresh'),
+        kind: 'freshness',
+        decidedBy: 'rule',
+        message: `建议用新卡 supersedes ${h.asset.id}「${h.asset.title}」— 确认后再 capture，不会自动改旧卡`,
+        confidence: Math.min(0.9, 0.55 + sim * 0.3),
+        apply: {
+          links: [{ id: h.asset.id, relation: 'supersedes' }],
+        },
+      });
+    }
+
+    let modelLabel: string | undefined;
+    let modelScore: number | undefined;
+    if (judge && rule === 'none') {
+      const pred = judge.score(toPair(title, content, project, type, h.asset));
+      modelLabel = pred.label;
+      modelScore = pred.confidence;
+      if (pred.label !== 'unrelated' && pred.confidence >= modelConfidence) {
+        suggestions.push({
+          id: nextId('fresh'),
+          kind: 'freshness',
+          decidedBy: 'model',
+          message: `模型判定 ${pred.label}（${pred.confidence.toFixed(2)}）相对 ${h.asset.id}「${h.asset.title}」— 确认后再写入`,
+          confidence: pred.confidence,
+          apply:
+            pred.label === 'duplicate'
+              ? { skipCapture: true, preferExistingId: h.asset.id }
+              : { links: [{ id: h.asset.id, relation: 'supersedes' }] },
+        });
+      }
+    } else if (judge && rule !== 'none') {
+      const pred = judge.score(toPair(title, content, project, type, h.asset));
+      modelLabel = pred.label;
+      modelScore = pred.confidence;
+    }
+
+    if (auditDir && (rule !== 'none' || modelLabel)) {
+      await appendFreshnessAudit(auditDir, {
+        kind: 'suggestion',
+        project,
+        title,
+        candidateId: h.asset.id,
+        rule,
+        keywordHit,
+        modelLabel,
+        modelConfidence: modelScore,
+        decidedBy: rule === 'none' ? (modelLabel && modelLabel !== 'unrelated' && (modelScore ?? 0) >= modelConfidence ? 'model' : undefined) : 'rule',
+      });
+    }
   }
 
   // —— Type ——
@@ -290,6 +371,28 @@ function normalizeTitle(t: string): string {
   return t.replace(/\s+/g, '').toLowerCase();
 }
 
+function toPair(
+  title: string,
+  content: string,
+  project: string,
+  type: KnowledgeType,
+  asset: KnowledgeAsset,
+): PairText {
+  const decision = asset.context.decision?.trim();
+  return {
+    newTitle: title,
+    newBody: content.slice(0, 500),
+    newProject: project,
+    newType: type,
+    newTimestamp: new Date().toISOString(),
+    candidateTitle: asset.title,
+    candidateBody: (decision || asset.body).slice(0, 500),
+    candidateProject: asset.project,
+    candidateType: asset.type,
+    candidateTimestamp: asset.timestamp,
+  };
+}
+
 /** Content-pattern overrides when agents mislabel everything as architecture. */
 function detectTypeFromContent(text: string): KnowledgeType | undefined {
   if (/踩坑|pitfall|gotcha|回归|误用|长驻未重启/i.test(text)) return 'pitfall';
@@ -371,7 +474,7 @@ function buildProposed(
   const nextAnchors = [...anchors];
 
   for (const s of suggestions) {
-    if (s.kind === 'duplicate' && s.apply.skipCapture) continue;
+    if (s.apply.skipCapture) continue;
     if (s.confidence < 0.7) continue;
     if (s.apply.type) nextType = s.apply.type;
     if (s.apply.related) {

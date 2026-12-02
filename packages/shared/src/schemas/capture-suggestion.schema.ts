@@ -7,6 +7,7 @@ import {
 
 export const CaptureSuggestionKindEnum = z.enum([
   'duplicate',
+  'freshness',
   'type',
   'related_hub',
   'link',
@@ -26,6 +27,8 @@ export const CaptureSuggestionSchema = z.object({
   message: z.string().min(1),
   /** Confidence 0–1 for ranking. */
   confidence: z.number().min(0).max(1).default(0.7),
+  /** rule keeps the keyword/title hit; model only fills when the rule is silent. */
+  decidedBy: z.enum(['rule', 'model']).optional(),
   /** Fields to merge into the next capture call when accepted. */
   apply: z
     .object({

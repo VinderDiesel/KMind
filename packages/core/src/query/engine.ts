@@ -1,4 +1,5 @@
 import { KnowledgeAssetIdPattern, type KnowledgeAsset } from '@kmind/shared';
+import type { FreshnessJudge } from '@kmind/freshness-judge';
 import type { Vault } from '../storage/vault.js';
 import { SqliteStore } from '../storage/sqlite-store.js';
 import { appendSearchQueryLog } from '../observability/search-query-log.js';
@@ -11,6 +12,18 @@ import { getProblemStatus } from './problem-status.js';
 import { inferCodeRootFromVault } from './anchor-fs.js';
 import { assessCoverageWithProtocol } from './coverage-with-protocol.js';
 import { buildContextPack } from './context-pack.js';
+import { applyReadFreshness } from '../lifecycle/apply-freshness.js';
+import {
+  isCurrentView,
+  isVisibleAt,
+  parseAsOf,
+} from '../lifecycle/freshness.js';
+import { loadFreshnessRuntime } from '../lifecycle/freshness-runtime.js';
+
+export interface QueryEngineOptions {
+  /** `null` skips artifact loading. Omit to load when weights exist. */
+  judge?: FreshnessJudge | null;
+}
 
 /**
  * Create a hybrid query engine bound to a vault.
@@ -18,6 +31,7 @@ import { buildContextPack } from './context-pack.js';
 export function createQueryEngine(
   vault: Vault,
   existingStore?: SqliteStore,
+  options?: QueryEngineOptions,
 ): QueryEngine {
   const store = existingStore ?? new SqliteStore(vault.indexPath);
   return {
@@ -27,29 +41,37 @@ export function createQueryEngine(
       const trimmed = q.query?.trim() ?? '';
       let results: SearchResult[] = [];
       try {
-        // Exact id lookup — never drown a known asset under session noise.
+        const runtime = await loadFreshnessRuntime(vault);
+        const judge = q.judge !== undefined ? q.judge : (options?.judge !== undefined ? options.judge : runtime.judge);
+        const now = new Date();
+        const asOf = q.asOf ? parseAsOf(q.asOf) : undefined;
         if (KnowledgeAssetIdPattern.test(trimmed)) {
           const exact = await store.getAsset(trimmed);
           if (exact) {
+            const superseded = await store.listSupersededIds([exact.id], asOf);
+            const visible = asOf
+              ? isVisibleAt(exact, asOf, superseded)
+              : isCurrentView(exact, now, superseded);
             results = [
               {
                 asset: exact,
                 score: 1,
                 matchedBy: ['id'],
+                stale: !visible,
               },
             ];
             return results;
           }
         }
+        const fetchLimit = Math.min(40, Math.max(limit, limit * 4));
         const [fulltext, semantic] = await Promise.all([
-          fulltextSearch(store, { ...q, limit }),
-          semanticSearch(store, { ...q, limit }),
+          fulltextSearch(store, { ...q, limit: fetchLimit }),
+          semanticSearch(store, { ...q, limit: fetchLimit }),
         ]);
         const seedIds = fulltext.slice(0, 3).map((r) => r.asset.id);
         const graph = await graphNeighborhoodSearch(store, seedIds, 1);
-        results = hybridSearch({ fulltext, semantic, graph })
+        const fused = hybridSearch({ fulltext, semantic, graph })
           .map((r) => {
-            // Prefer curated manual captures over session dumps.
             if (r.asset.source.terminal === 'manual') {
               return { ...r, score: r.score * 1.35 };
             }
@@ -58,8 +80,18 @@ export function createQueryEngine(
             }
             return r;
           })
-          .sort((a, b) => b.score - a.score)
-          .slice(0, limit);
+          .sort((a, b) => b.score - a.score);
+        results = (
+          await applyReadFreshness(store, fused, {
+            now,
+            asOf: q.asOf,
+            includeStale: q.includeStale,
+            explicitStatus: Boolean(q.status),
+            filterStale: runtime.filterStale,
+            judge,
+            modelConfidence: runtime.modelConfidence,
+          })
+        ).slice(0, limit);
         return results;
       } finally {
         await appendSearchQueryLog(vault.auditDir, {
@@ -123,11 +155,18 @@ export function createQueryEngine(
 
     async pack(opts) {
       const started = Date.now();
-      let packOpts = opts;
+      const runtime = await loadFreshnessRuntime(vault);
+      const judge = opts.judge !== undefined ? opts.judge : runtime.judge;
+      let packOpts = {
+        ...opts,
+        judge,
+        filterStale: opts.filterStale ?? runtime.filterStale,
+        modelConfidence: opts.modelConfidence ?? runtime.modelConfidence,
+      };
       try {
         const config = await vault.getConfig();
         packOpts = {
-          ...opts,
+          ...packOpts,
           codeRoot: opts.codeRoot ?? inferCodeRootFromVault(vault.root),
           codegraphEnabled: opts.codegraphEnabled ?? config.codegraph.enabled,
           codegraphCommand: opts.codegraphCommand ?? config.codegraph.command,
@@ -138,7 +177,7 @@ export function createQueryEngine(
         };
       } catch {
         packOpts = {
-          ...opts,
+          ...packOpts,
           codeRoot: opts.codeRoot ?? inferCodeRootFromVault(vault.root),
         };
       }

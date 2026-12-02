@@ -18,6 +18,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
+    "@kmind/freshness-judge": "workspace:*",
     "@kmind/shared": "workspace:*",
     "gray-matter": "^4.0.3",
     "tar": "^7.4.3",

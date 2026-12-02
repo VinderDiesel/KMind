@@ -67,6 +67,7 @@ describe('retireExpired', () => {
     const next = await store.getAsset(a.id);
     expect(next?.status).toBe('deprecated');
     expect(next?.expiresAt).toBeNull();
+    expect(typeof next?.metadata.retiredAt).toBe('string');
     expect(
       listExpiredAssets([next!], { now: new Date('2026-11-12T00:00:00.000Z') }),
     ).toHaveLength(0);
@@ -101,6 +102,7 @@ describe('retireExpired', () => {
     const oldNext = await store.getAsset(oldA.id);
     const newNext = await store.getAsset(neu.id);
     expect(oldNext?.status).toBe('deprecated');
+    expect(typeof oldNext?.metadata.retiredAt).toBe('string');
     expect(
       newNext?.links.some(
         (l) => l.id === oldA.id && l.relation === 'supersedes',

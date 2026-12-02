@@ -20,6 +20,7 @@ import {
   attachProtocolToCoverage,
   buildCaptureSuggestions,
   inferCodeRootFromVault,
+  parseAsOf,
   buildBootstrapPlanForVault,
   buildDigPacket,
   hashBootstrapPlan,
@@ -129,6 +130,9 @@ async function dispatch(
           : undefined;
       const type = args.type as never;
       const limit = Number(args.limit ?? 10);
+      const includeStale = args.includeStale === true;
+      const asOf = readAsOf(args);
+      if (typeof asOf === 'object') return asOf;
       const hit = cache.get(key);
       if (hit) {
         const cached = hit as Array<{
@@ -163,6 +167,8 @@ async function dispatch(
         type,
         project,
         limit,
+        includeStale,
+        asOf,
         source: 'mcp',
       });
       const payload = results.map((r) => ({
@@ -171,6 +177,7 @@ async function dispatch(
         score: r.score,
         matchedBy: r.matchedBy,
         type: r.asset.type,
+        stale: r.stale === true,
       }));
       cache.set(key, payload);
       return payload;
@@ -222,20 +229,22 @@ async function dispatch(
           markdown,
           assets,
           project: project ?? '',
-          dryRun,
-        });
-      }
-      return retireExpired({
-        store: ctx.store,
-        markdown,
-        assets,
-        action: action as 'list' | 'deprecate' | 'supersede' | 'refresh',
-        id,
-        by,
-        project,
-        expiresAt,
         dryRun,
+        auditDir: ctx.vault.auditDir,
       });
+    }
+    return retireExpired({
+      store: ctx.store,
+      markdown,
+      assets,
+      action: action as 'list' | 'deprecate' | 'supersede' | 'refresh',
+      id,
+      by,
+      project,
+      expiresAt,
+      dryRun,
+      auditDir: ctx.vault.auditDir,
+    });
     }
     case 'kmind_coverage': {
       const project = String(args.project ?? '').trim();
@@ -471,6 +480,9 @@ async function dispatch(
       }
       const depth = Number(args.depth ?? 1);
       const neighborCap = Number(args.neighborCap ?? 24);
+      const includeStale = args.includeStale === true;
+      const asOf = readAsOf(args);
+      if (typeof asOf === 'object') return asOf;
       return ctx.engine.pack({
         id,
         query,
@@ -484,6 +496,8 @@ async function dispatch(
             : undefined,
         depth: Number.isFinite(depth) ? depth : 1,
         neighborCap: Number.isFinite(neighborCap) ? neighborCap : 24,
+        includeStale,
+        asOf,
         source: 'mcp',
       });
     }
@@ -577,7 +591,7 @@ async function dispatch(
           bootstrapTask,
           bootstrapCandidateType,
         },
-        { store: ctx.store, assetTypes },
+        { store: ctx.store, assetTypes, vault: ctx.vault },
       );
     }
     case 'kmind_capture_propose': {
@@ -833,7 +847,7 @@ async function dispatch(
                 })
               : undefined,
           },
-          { store: ctx.store, assetTypes },
+          { store: ctx.store, assetTypes, vault: ctx.vault },
         );
         return {
           captured: false,
@@ -1026,6 +1040,21 @@ function parseConflict(raw: unknown): ImportConflictPolicy {
   const v = String(raw ?? 'skip');
   if (v === 'skip' || v === 'overwrite' || v === 'rename') return v;
   return 'skip';
+}
+
+function readAsOf(
+  args: Record<string, unknown> | undefined,
+): string | undefined | { error: string; suggestion: string } {
+  if (!args || typeof args.asOf !== 'string' || !args.asOf.trim()) return undefined;
+  try {
+    parseAsOf(args.asOf.trim());
+    return args.asOf.trim();
+  } catch {
+    return {
+      error: 'invalid_as_of',
+      suggestion: 'asOf 必须是 ISO datetime，例如 2026-12-02T00:00:00.000Z',
+    };
+  }
 }
 
 function textResult(

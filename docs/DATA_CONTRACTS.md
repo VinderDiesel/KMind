@@ -10,7 +10,11 @@ Canonical Zod schemas live in `packages/shared/src/schemas/`.
 - Status: `draft` | `reviewed` | `published` | `deprecated`
 - Markdown frontmatter + body via gray-matter
 - `related[]`: soft `related_to` edges
-- `links[]`: typed edges `{ id, relation }` (`solves` | `verifies` | `results_in` | `part_of` | …)
+- `links[]`: typed edges `{ id, relation }` (`solves` | `verifies` | `results_in` | `part_of` | `supersedes` | …)
+- `expiresAt`: optional ISO datetime. Past values are stale in the default search/pack view.
+- `metadata.retiredAt`: ISO datetime written when a card is deprecated or superseded. Used by `asOf`.
+- Current view hides `deprecated`, past `expiresAt`, and cards targeted by a `supersedes` edge. `includeStale=true` or an explicit `status` filter keeps them. Exact id lookup still returns the card and marks it stale.
+- `asOf`: cards with `timestamp <= t` that were not yet superseded, expired, or retired at `t`.
 - `metadata.codeAnchors[]`: `{ file, symbol?, kind?, line?, projectPath?, confidence }` — code citations (not full source dumps). Parsed from `## 代码锚点` bullets, `path:L42` citations, or capture `anchors` JSON.
 
 ## Bootstrap plan (ADR-004)
@@ -45,6 +49,8 @@ Canonical Zod schemas live in `packages/shared/src/schemas/`.
 - Titles always `sanitizeTitle` at compile time
 - Health rule `session_pollution`: any session-sourced asset is high severity
 - `healthCheck.requireCodeAnchors` (default `true`): lint `architecture_design` / `code_snippet` missing anchors
+- `freshness.filterStale` (default `true`): search/pack hide stale cards
+- `freshness.modelDir`: optional directory with `weights.json`. Absent or invalid weights keep rules only. Default artifact path is `packages/freshness-judge/artifact/`
 
 ## SQLite
 

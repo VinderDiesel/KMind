@@ -1,5 +1,6 @@
 import type { KnowledgeAsset } from '@kmind/shared';
 import { KnowledgeAssetIdPattern, KMindError } from '@kmind/shared';
+import { appendFreshnessAudit } from '../observability/freshness-audit.js';
 import type { MarkdownStore } from '../storage/markdown-store.js';
 import type { SqliteStore } from '../storage/sqlite-store.js';
 
@@ -64,6 +65,8 @@ export interface RetireExpiredOptions {
   project?: string;
   dryRun?: boolean;
   now?: Date;
+  /** When set, deprecate/supersede append an outcome line under audit/freshness. */
+  auditDir?: string;
 }
 
 /**
@@ -160,10 +163,14 @@ export async function deprecateAllExpired(
     for (const brief of matched) {
       const asset = options.assets.find((a) => a.id === brief.id);
       if (!asset) continue;
-      await persistAsset(options, {
-        ...asset,
-        status: 'deprecated',
-        expiresAt: null,
+      const now = options.now ?? new Date();
+      await persistAsset(options, stampRetired(asset, now));
+      await appendFreshnessAudit(options.auditDir, {
+        kind: 'outcome',
+        action: 'deprecate',
+        project: asset.project,
+        title: asset.title,
+        candidateId: asset.id,
       });
       updated.push(asset.id);
     }
@@ -186,10 +193,14 @@ async function applyDeprecate(
 ): Promise<RetireExpiredResult> {
   const brief = toBrief(target);
   if (!dryRun) {
-    await persistAsset(options, {
-      ...target,
-      status: 'deprecated',
-      expiresAt: null,
+    const now = options.now ?? new Date();
+    await persistAsset(options, stampRetired(target, now));
+    await appendFreshnessAudit(options.auditDir, {
+      kind: 'outcome',
+      action: 'deprecate',
+      project: target.project,
+      title: target.title,
+      candidateId: target.id,
     });
   }
   return {
@@ -242,15 +253,20 @@ async function applySupersede(
   const related = [...new Set([...(replacement.related ?? []), oldAsset.id])];
 
   if (!dryRun) {
-    await persistAsset(options, {
-      ...oldAsset,
-      status: 'deprecated',
-      expiresAt: null,
-    });
+    const now = options.now ?? new Date();
+    await persistAsset(options, stampRetired(oldAsset, now));
     await persistAsset(options, {
       ...replacement,
       links,
       related,
+    });
+    await appendFreshnessAudit(options.auditDir, {
+      kind: 'outcome',
+      action: 'supersede',
+      project: oldAsset.project,
+      title: oldAsset.title,
+      candidateId: oldAsset.id,
+      replacementId: replacement.id,
     });
   }
 
@@ -312,6 +328,18 @@ async function persistAsset(
 ): Promise<void> {
   await options.markdown.write(asset);
   await options.store.upsertAsset(asset);
+}
+
+function stampRetired(asset: KnowledgeAsset, now: Date): KnowledgeAsset {
+  return {
+    ...asset,
+    status: 'deprecated',
+    expiresAt: null,
+    metadata: {
+      ...asset.metadata,
+      retiredAt: now.toISOString(),
+    },
+  };
 }
 
 function toBrief(a: KnowledgeAsset): ExpiredAssetBrief {

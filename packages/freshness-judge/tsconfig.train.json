@@ -1,0 +1,20 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": ".train-dist",
+    "rootDir": ".",
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false
+  },
+  "include": [
+    "train/**/*.ts",
+    "src/features.ts",
+    "src/hash-embed.ts",
+    "src/infer.ts",
+    "src/schema.ts",
+    "src/load.ts"
+  ],
+  "exclude": ["train/**/*.test.ts"]
+}
