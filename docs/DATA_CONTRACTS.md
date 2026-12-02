@@ -50,7 +50,10 @@ Canonical Zod schemas live in `packages/shared/src/schemas/`.
 - Health rule `session_pollution`: any session-sourced asset is high severity
 - `healthCheck.requireCodeAnchors` (default `true`): lint `architecture_design` / `code_snippet` missing anchors
 - `freshness.filterStale` (default `true`): search/pack hide stale cards
-- `freshness.modelDir`: optional directory with `weights.json`. Absent or invalid weights keep rules only. Default artifact path is `packages/freshness-judge/artifact/`
+- `freshness.supersedeScore` (default `0.55`): title overlap that can trigger a supersede suggestion when the new text also hits the fixed conflict words
+- `freshness.modelConfidence` (default `0.75`): minimum confidence before a loaded judge fills a silent rule or downranks an older card
+- `freshness.modelDir`: optional directory with `weights.json`. Absent or invalid weights keep rules only. Default artifact path is `packages/freshness-judge/artifact/` (gitignored). Training: [packages/freshness-judge/train/TRAINING.md](../packages/freshness-judge/train/TRAINING.md)
+- When weights load, the current view may multiply an older card's score by `1 - confidence` if a newer current card is judged `supersedes`. Cards are not deleted. `asOf` does not use the model
 
 ## SQLite
 

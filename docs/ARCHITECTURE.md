@@ -34,7 +34,9 @@ Never commit: `raw/`, `index.db`, `audit/`, `diagnostics/`. Sync rides normal `g
 - `compiler` — capture → classify → **confidence gate** → map → graph → embed → index
   - Adapter raw below `capture.minConfidence` stays `pending` (`gated`, no asset)
   - Manual / `typeHint` captures bypass the gate
-- `query` — fulltext / structured / graph / semantic / hybrid / ego / **context-pack** (`kmind_pack`)
+- `query` — fulltext / structured / graph / semantic / hybrid / ego / **context-pack** (`kmind_pack`). Default search/pack hide deprecated, expired, and superseded cards; `includeStale` or an explicit status keeps them; `asOf` is the historical view
+- `lifecycle` — `expiresAt` / `status` / `supersedes` predicates. `retireExpired` writes `metadata.retiredAt`. Capture suggestions may propose `supersedes` and never rewrite a card
+- `@kmind/freshness-judge` — pairwise MLP (`unrelated` / `duplicate` / `supersedes`). Missing or invalid `artifact/weights.json` leaves search on rules. Training lives in `packages/freshness-judge/train` and writes that gitignored artifact only after the held-out gate passes
 - `health` — lint rules
 - `schedule` / **evolution-queue** — cron maintenance + ADR-002 coverage/lint todo queue (`audit/evolution-queue.json`)
 - `bootstrap` — **ADR-004** knowledge-init (`select` → `group` → types → plan; optional LLM grouping/planNotes; DigPacket delegate; progress in `audit/`). CLI: `preview|apply-tree|sync-tree|status|mark|delegate`. MCP: `kmind_bootstrap_*`. Never auto-captures bodies. See [ADR-004](adr/004-knowledge-bootstrap-hybrid.md).

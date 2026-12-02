@@ -63,6 +63,7 @@ Unify Claude Code, Cursor, Qoder, Codex & Kiro sessions into a queryable knowled
 | **九类知识资产** | problem / outcome / problem_solution / best_practice / architecture_design / tool_usage / pitfall / code_snippet / process_spec |
 | **知识图谱 + 本体** | 实体 / 概念 / 关系；本体 Schema 可扩展；双图边界见 [ADR-003](docs/adr/003-dual-graph-boundary.md) |
 | **混合检索 + Context Pack** | 全文 + 结构化 + 图谱 + 向量；`kmind_pack` 主卡+邻域+锚点 |
+| **知识卡时效** | 默认检索隐藏废弃、过期、已被替代的卡；`--as-of` 看当时仍有效的卡；写入只给建议，不自动改旧卡 |
 | **Coverage 验收** | 整理某系统后必须 `kmind_coverage`；仅 `complete=true` 可宣称完整 |
 | **数据本地化** | Markdown + SQLite，零云端依赖；个人 `~/.kmind` 或项目 `.kmind-knowledge/` |
 | **导出 / 导入** | `tar.gz` 或 git 目录；merge + 冲突策略 |
@@ -323,7 +324,7 @@ MCP：`kmind_bootstrap_preview` / `status` / `mark` / `delegate`；capture 可�
 
 | 场景 | 顺序 |
 |:---|:---|
-| **写代码前** | `kmind_pack` / `kmind_search`（防重复造轮子 / 重复建表） |
+| **写代码前** | `kmind_pack` / `kmind_search`（防重复造轮子 / 重复建表）。默认不返回已废弃、已过期、已被替代的卡 |
 | **定案后** | `kmind_capture_suggest` → 人确认 → `kmind_capture`（用户不必说「记一下」） |
 | **首次整理系统** | `bootstrap run --write`（CLI 一体化，ADR-005）；或 bootstrap preview → 按组 delegate → 深挖 capture → mark → **coverage** |
 | **查代码结构** | Codegraph（`codegraph_explore`）；决策/踩坑仍走 KMind（ADR-003） |
@@ -392,9 +393,9 @@ kmind evolution status
 | `kmind bootstrap …` | 知识初始化：`run`（一键幂等，`--write` 端到端写入）/ `preview` / `apply-tree` / `sync-tree` / `status` / `mark` / `delegate` |
 | `kmind llm …` | LLM 配置：`status` / `set` / `test`（密钥只从环境变量读取） |
 | `kmind compile` | 将 raw 会话编译为知识资产（仍受 Session 双闸门约束） |
-| `kmind search <query>` | 混合检索（精确 id 可直接命中） |
-| `kmind pack [query] --id <id>` | Context Pack（主卡+邻域+锚点） |
-| `kmind suggest-capture <content>` | 写入建议（不落库） |
+| `kmind search <query>` | 混合检索。默认隐藏废弃、过期、已替代卡；`--include-stale` 看旧卡；`--as-of <iso>` 看当时；精确 id 仍返回并标失效 |
+| `kmind pack [query] --id <id>` | Context Pack（主卡+邻域+锚点）。查询选卡与 search 同一时效规则；精确 id 打开失效卡并提示 |
+| `kmind suggest-capture <content>` | 写入建议（不落库），含重复与 supersedes；确认后再 `kmind capture` |
 | `kmind capture <content>` | 手动捕获（`--related` / `--anchors` / `--bootstrap-task`） |
 | `kmind purge-sessions` | 删除 session 编译资产（保留 manual + raw） |
 | `kmind expiry …` | 过期卡：`list` / `deprecate` / `supersede` / `refresh` / `deprecate-all` |
@@ -416,13 +417,13 @@ kmind evolution status
 
 | 工具 | 级别 | 说明 |
 |:---|:---|:---|
-| `kmind_search` | read | 混合检索 |
-| `kmind_pack` | read | Context Pack |
+| `kmind_search` | read | 混合检索。默认隐藏失效卡；`includeStale` / `asOf` 可看旧卡或当时 |
+| `kmind_pack` | read | Context Pack。查询选卡与 search 同一时效规则 |
 | `kmind_get` | read | 按 id 取单卡 |
 | `kmind_related` | read | 图谱关联 |
 | `kmind_status` | read | Vault 健康 |
 | `kmind_ontology_describe` | read | 本体结构 |
-| `kmind_capture_suggest` | read | 写入建议（确认后回灌 capture） |
+| `kmind_capture_suggest` | read | 写入建议（含 freshness / supersedes；确认后回灌 capture，不自动改卡） |
 | `kmind_capture` | write | 手动捕获（质量闸；可选 `bootstrapTask`） |
 | `kmind_coverage` | read | 深度 vs 目录验收 |
 | `kmind_bootstrap_preview` | read | 初始化计划 `BootstrapPlan` |
@@ -474,6 +475,7 @@ kmind evolution status
 ├── audit/               # 本地可观测（勿 git）
 │   ├── YYYY-MM-DD.jsonl
 │   ├── search-queries/
+│   ├── freshness/         # 时效建议与确认结果（勿 git）
 │   ├── bootstrap-progress.json
 │   └── evolution-queue.json
 └── config.yaml
@@ -560,6 +562,7 @@ kmind schedule stop
 | `@kmind/core` | 存储 / 本体 / 编译 / 检索 / bootstrap / 健康 |
 | `@kmind/mcp-server` | MCP Server |
 | `@kmind/shared` | 共享类型与 Zod schema |
+| `@kmind/freshness-judge` | 时效判定器。无权重时检索只用规则；训练见 `packages/freshness-judge/train` |
 | `@kmind/adapter-*` | Claude Code / Cursor / Qoder / Codex / Kiro |
 | `@kmind/ui` | 本地只读 Web UI |
 
@@ -606,6 +609,7 @@ pnpm typecheck
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | 架构与模块 |
 | [DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md) | 数据契约 |
 | [MCP_TOOLS.md](docs/MCP_TOOLS.md) | MCP 工具手册 |
+| [TRAINING.md](packages/freshness-judge/train/TRAINING.md) | 从零训练时效判定器（权重不进 git） |
 | [ADAPTER_GUIDE.md](docs/ADAPTER_GUIDE.md) | 适配器开发 |
 | [TEAM_VAULT_ACCEPTANCE.md](docs/TEAM_VAULT_ACCEPTANCE.md) | 团队 vault 验收 |
 | [ADR-001](docs/adr/001-asset-type-registry.md) | 资产类型注册 |
@@ -628,4 +632,6 @@ pnpm typecheck
 - [x] Bootstrap M3 闭环：MCP `bootstrapTask` / evolution 跳转 / `recommendedNext` / init 规则模板
 - [x] 飞轮硬化 M6：本地 `recall-stats` / feedback；可选 propose/commit；CLI bootstrap mark DRY
 - [x] Coverage / 锚点生存期（ADR-003：`broken_anchor_symbol` + pack `anchorImpact`）
+- [x] 知识卡时效：当前视图、`asOf`、写入建议、可热加载判定器
+- [x] 判定器从零训练：门槛通过后写入本地 `artifact/`，权重不进 git
 - [ ] M4b：多实例联邦

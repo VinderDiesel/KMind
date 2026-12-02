@@ -4,7 +4,7 @@ Effect levels: `read` | `write` | `sensitive`
 
 | Tool | Effect | Description |
 |:---|:---|:---|
-| `kmind_search` | read | Hybrid search; pass `k-YYYY-MM-DD-NNN` or `k-YYYY-MM-DD-NNN-<4hex>` for exact id lookup; manual captures ranked above session dumps. Default view hides deprecated, expired, and superseded cards. `includeStale=true` keeps them. `asOf` is an ISO datetime historical view. Exact id still returns a stale card with `stale: true` |
+| `kmind_search` | read | Hybrid search; pass `k-YYYY-MM-DD-NNN` or `k-YYYY-MM-DD-NNN-<4hex>` for exact id lookup; manual captures ranked above session dumps. Default view hides deprecated, expired, and superseded cards. `includeStale=true` keeps them. `asOf` is an ISO datetime historical view and does not downrank. Exact id still returns a stale card with `stale: true`. Loaded judge weights may downrank an older current card; they never drop it |
 | `kmind_pack` | read | **ADR-002 Context Pack:** focus + ego + anchors + `anchorImpact` (callers + co-cites, ADR-003) + problem status (structured recall for Agents; not LLM answers). Prefer over raw search when answering from vault. Query resolution uses the same freshness filter as search. Exact id of a stale card is returned with a hint |
 | `kmind_get` | read | Fetch one asset by exact id (prefer over search when id is known) |
 | `kmind_related` | read | Related assets by graph |
@@ -20,7 +20,7 @@ Effect levels: `read` | `write` | `sensitive`
 | `kmind_ontology_describe` | read | Ontology class/relation info |
 | `kmind_asset_types` | read | ADR-001 asset type registry: scaffold / guidance / requiredSections / rules (enabled by default; `includeDisabled` / `id`) |
 | `kmind_evolution_queue` | read | **ADR-002 evolution todos:** coverage + lint queue (`refresh` to rescan). Diagnosis only — never auto-captures |
-| `kmind_capture_suggest` | read | **ADR-002 smart write:** duplicates / type retype / hub / links / anchors / quality; `proposedCapture` includes registry `guidance`/`scaffold`. Do not default `architecture_design`. Show to human; merge `apply` into capture on confirm. Does not write |
+| `kmind_capture_suggest` | read | **ADR-002 smart write:** duplicates / freshness (`supersedes`, no auto write) / type retype / hub / links / anchors / quality; `proposedCapture` includes registry `guidance`/`scaffold`. Do not default `architecture_design`. Show to human; merge `apply` into capture on confirm. Does not write |
 | `kmind_capture_propose` | write | Stage `CaptureProposal` under `audit/proposals` (no knowledge write). Optional when `capture.twoPhase=true` |
 | `kmind_capture_commit` | write | Commit staged proposal by `proposalId` (same capture path; second commit fails) |
 | `kmind_capture` | write | Capture confirmed knowledge (prefer `kmind_capture_suggest` first; pass `title` + `type` + optional `anchors` / `related` / `links` / `bootstrapTask`). **Type** must be enabled in registry. **Quality gate** failure also returns `suggestions`. Success returns `coverage` + `claimCompleteAllowed`; optional `bootstrapMarked` when DigTask mark succeeds |
