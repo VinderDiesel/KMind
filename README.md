@@ -57,8 +57,8 @@ Unify Claude Code, Cursor, Qoder, Codex & Kiro sessions into a queryable knowled
 | 特性 | 说明 |
 |:---|:---|
 | **多终端插件式接入** | Adapter 接入 Claude Code、Cursor、Qoder、Codex、Kiro；新增终端通常少于 200 行 |
-| **MCP + Skills 原生** | `adapters install` 写入 MCP；`kmind-capture` / `kmind-code-bridge` Skills 全局或仓内安装 |
-| **团队项目 Vault** | `kmind init --project` → `.kmind-knowledge/`；知识随 git 流动；hooks 自动 reindex |
+| **MCP + Skills 原生** | `kmind setup` 一键写入 MCP + Skills；`kmind-capture` / `kmind-code-bridge` |
+| **团队项目 Vault** | `kmind setup`（git 仓内）→ `.kmind-knowledge/`；知识随 git 流动；hooks 自动 reindex |
 | **Bootstrap 知识初始化** | 确定性扫仓 → DigGroup/DigTask → DigPacket 委托深挖；进度可 resume；**不**自动 capture |
 | **九类知识资产** | problem / outcome / problem_solution / best_practice / architecture_design / tool_usage / pitfall / code_snippet / process_spec |
 | **知识图谱 + 本体** | 实体 / 概念 / 关系；本体 Schema 可扩展；双图边界见 [ADR-003](docs/adr/003-dual-graph-boundary.md) |
@@ -94,8 +94,6 @@ pnpm build
 
 ```bash
 kmind --help
-kmind init              # 个人 Vault：~/.kmind
-kmind init --project    # 团队：仓库内 .kmind-knowledge/ + AGENTS 合并 + git hooks
 ```
 
 找不到命令时，把 `~/.local/bin` 加入 PATH：
@@ -106,35 +104,40 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
 
 仓库内也可用：`pnpm kmind <command>` 或 `pnpm link:cli`。
 
+### 一键接入（推荐）
+
+在**业务 git 仓库**根目录：
+
+```bash
+kmind setup          # 创建 .kmind-knowledge/ + 钉死 Cursor MCP + Skills + AGENTS/hooks
+kmind status         # 一眼看 vault / MCP 钉死 / daemon；给出下一步
+# 然后 Reload Window / 重启 Agent
+```
+
+- git 仓内默认走**项目 vault**；无 git 时走个人 `~/.kmind`
+- 强制：`kmind setup --project` / `kmind setup --personal`
+- 其它终端：`kmind setup --adapter claude-code`（可重复 `--adapter`）
+- 装完后用 MCP `kmind_status` 确认 `vaultPath` 指向 `.kmind-knowledge/`
+
 ### Vault 解析顺序
 
 1. `--vault <path>`
 2. 向上查找 `.kmind-knowledge/config.yaml`
 3. 回退 `~/.kmind`
 
-### 接入 AI 终端（MCP + Skills）
+### 进阶：拆分命令
+
+`setup` 等价于编排下列步骤（一般不必手跑）：
 
 ```bash
-kmind adapters list
-
-# 个人：写入该终端 MCP + Skills（全局 ~/.…/skills）
-kmind adapters install cursor
-
-# 团队仓：钉死项目 vault（Cursor → <repo>/.cursor/mcp.json）
-kmind init --project
+kmind init --project                 # 或 kmind init（个人）
 kmind adapters install cursor --project
-
-kmind adapters install claude-code
-kmind adapters install qoder
-kmind adapters install codex
-kmind adapters install kiro
-
-# Skills 批量 / 仅仓内
+kmind adapters list
+# 可选：其它 adapter / 仅 skills
+kmind adapters install claude-code --project
 kmind skills install --all
-kmind skills install cursor --project   # 合并 AGENTS.md / CLAUDE.md / copilot-instructions
 ```
 
-装完后**重启终端或 Reload Window**，用 `kmind_status` 确认 `vaultPath` 指向预期 vault。  
 不加 `--project` 时 MCP 常因 cwd 落到 `~/.kmind`；`project=` 过滤 ≠ vault 隔离。
 
 ### 启动 MCP（可选）
@@ -143,23 +146,10 @@ kmind skills install cursor --project   # 合并 AGENTS.md / CLAUDE.md / copilot
 
 ```bash
 kmind mcp-serve --daemon          # 后台 HTTP → http://127.0.0.1:7822/mcp
-kmind mcp-serve --status
+kmind mcp-serve --status          # 含 /health 探活
 kmind mcp-serve --stop
 kmind mcp-serve --http            # HTTP 前台
 kmind mcp-serve --stdio           # stdio 前台
-```
-
-手动 MCP 配置示例（路径按本机调整）：
-
-```json
-{
-  "mcpServers": {
-    "kmind": {
-      "command": "node",
-      "args": ["/absolute/path/to/KMind/packages/cli/dist/index.js", "mcp-serve"]
-    }
-  }
-}
 ```
 
 ### 开始对话
@@ -185,7 +175,7 @@ kmind coverage --project my-app
 
 ```bash
 # 业务仓根（需已是 git 仓库）
-kmind init --project
+kmind setup
 git add .kmind-knowledge AGENTS.md CLAUDE.md .githooks .github/copilot-instructions.md
 git commit -m "chore: add team KMind project vault"
 ```
@@ -195,7 +185,7 @@ git commit -m "chore: add team KMind project vault"
 
 | 行为 | 谁做 | 说明 |
 |:---|:---|:---|
-| 查知识 | Agent / MCP | 写模块前 `kmind_pack`；须 `adapters install … --project` 钉死 vault |
+| 查知识 | Agent / MCP | 写模块前 `kmind_pack`；须 `kmind setup`（或 `adapters install … --project`）钉死 vault |
 | 拉同事知识 | `git pull` | hooks：`post-merge` / `post-checkout` → `reindex` |
 | 沉淀 | Agent 定案后 capture | 落盘 `knowledge/`；`pre-commit` stage 允许路径 |
 | 推送 | 照常 `git push` | **不**静默 push |
@@ -388,7 +378,9 @@ kmind evolution status
 
 | 命令 | 说明 |
 |:---|:---|
-| `kmind init` | 初始化 Vault；`--project` 建仓内 vault |
+| `kmind setup` | 一键：init + adapters/skills；git 仓默认项目 vault |
+| `kmind status` | 一眼就绪：vault / MCP 钉死 / daemon / next |
+| `kmind init` | 仅初始化 Vault；`--project` 建仓内 vault（进阶） |
 | `kmind feature-tree` | `FEATURE_TREE.md` 确保 / 维护 |
 | `kmind bootstrap …` | 知识初始化：`run`（一键幂等，`--write` 端到端写入）/ `preview` / `apply-tree` / `sync-tree` / `status` / `mark` / `delegate` |
 | `kmind llm …` | LLM 配置：`status` / `set` / `test`（密钥只从环境变量读取） |

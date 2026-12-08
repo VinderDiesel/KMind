@@ -23,7 +23,19 @@ export interface McpServeOptions {
   json?: boolean;
 }
 
-const DEFAULT_HTTP_PORT = 7822;
+export const DEFAULT_HTTP_PORT = 7822;
+
+export interface McpDaemonStatus {
+  running: boolean;
+  pid: number | null;
+  healthOk: boolean | null;
+  url: string | null;
+  healthUrl: string;
+  pidFile: string;
+  logFile: string;
+  host: string;
+  port: number;
+}
 
 /**
  * Start MCP server (stdio for IDE, or HTTP / daemon for background use).
@@ -91,18 +103,99 @@ function printTtyHint(port: number): void {
 `);
 }
 
+/**
+ * Probe MCP HTTP `/health` (expects `{ ok: true }`).
+ */
+export async function probeMcpHttpHealth(
+  host: string,
+  port: number,
+  timeoutMs = 500,
+): Promise<boolean> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(`http://${host}:${port}/health`, {
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return false;
+    const body = (await res.json()) as { ok?: unknown };
+    return body.ok === true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Poll `/health` until ok or attempts exhausted.
+ */
+export async function waitForMcpHttpHealth(
+  host: string,
+  port: number,
+  options: { attempts?: number; intervalMs?: number } = {},
+): Promise<boolean> {
+  const attempts = options.attempts ?? 25;
+  const intervalMs = options.intervalMs ?? 100;
+  for (let i = 0; i < attempts; i++) {
+    if (await probeMcpHttpHealth(host, port)) return true;
+    await sleep(intervalMs);
+  }
+  return false;
+}
+
+/**
+ * Read MCP HTTP daemon pid + health without printing.
+ */
+export async function getMcpDaemonStatus(
+  options: { vault?: string; host?: string; port?: number } = {},
+): Promise<McpDaemonStatus> {
+  const paths = await daemonPaths(options.vault);
+  const host = options.host ?? '127.0.0.1';
+  const port = options.port ?? DEFAULT_HTTP_PORT;
+  const pid = await readPid(paths.pidFile);
+  const running = pid !== null && (await isAlive(pid));
+  let healthOk: boolean | null = null;
+  if (running) {
+    healthOk = await probeMcpHttpHealth(host, port);
+  }
+  return {
+    running,
+    pid: running ? pid : null,
+    healthOk,
+    url: running ? `http://${host}:${port}/mcp` : null,
+    healthUrl: `http://${host}:${port}/health`,
+    pidFile: paths.pidFile,
+    logFile: paths.logFile,
+    host,
+    port,
+  };
+}
+
 async function startDaemon(options: McpServeOptions): Promise<void> {
   const paths = await daemonPaths(options.vault);
   await fs.mkdir(path.dirname(paths.pidFile), { recursive: true });
   await fs.mkdir(path.dirname(paths.logFile), { recursive: true });
 
+  const port = options.port ?? DEFAULT_HTTP_PORT;
+  const host = options.host ?? '127.0.0.1';
+
   const existing = await readPid(paths.pidFile);
   if (existing !== null && (await isAlive(existing))) {
+    const healthOk = await waitForMcpHttpHealth(host, port, {
+      attempts: 5,
+      intervalMs: 100,
+    });
     success(
       {
         running: true,
         pid: existing,
-        message: 'MCP daemon already running',
+        healthOk,
+        url: `http://${host}:${port}/mcp`,
+        health: `http://${host}:${port}/health`,
+        message: healthOk
+          ? 'MCP daemon already running'
+          : 'MCP daemon pid alive but /health not ok',
         pidFile: paths.pidFile,
         logFile: paths.logFile,
       },
@@ -111,8 +204,6 @@ async function startDaemon(options: McpServeOptions): Promise<void> {
     return;
   }
 
-  const port = options.port ?? DEFAULT_HTTP_PORT;
-  const host = options.host ?? '127.0.0.1';
   const cli = resolveCliEntry();
   const args = [
     cli,
@@ -145,22 +236,31 @@ async function startDaemon(options: McpServeOptions): Promise<void> {
   await fs.writeFile(paths.pidFile, `${child.pid}\n`, 'utf8');
   child.unref();
 
-  // Brief wait so bind failures surface in the log.
-  await sleep(400);
-  if (!(await isAlive(child.pid))) {
+  const healthOk = await waitForMcpHttpHealth(host, port);
+  if (!healthOk) {
+    const alive = await isAlive(child.pid);
     const tail = await readLogTail(paths.logFile);
-    throw new KMindError('MCP daemon exited immediately', {
-      category: 'CONFIG_ERROR',
-      severity: 'high',
-      retryable: true,
-      suggestion: tail || `Inspect ${paths.logFile}`,
-    });
+    if (!alive) {
+      await fs.rm(paths.pidFile, { force: true });
+    }
+    throw new KMindError(
+      alive
+        ? 'MCP daemon started but /health did not become ready'
+        : 'MCP daemon exited before /health became ready',
+      {
+        category: 'CONFIG_ERROR',
+        severity: 'high',
+        retryable: true,
+        suggestion: tail || `Inspect ${paths.logFile}`,
+      },
+    );
   }
 
   success(
     {
       started: true,
       pid: child.pid,
+      healthOk: true,
       url: `http://${host}:${port}/mcp`,
       health: `http://${host}:${port}/health`,
       pidFile: paths.pidFile,
@@ -207,15 +307,20 @@ async function stopDaemon(options: McpServeOptions): Promise<void> {
 }
 
 async function statusDaemon(options: McpServeOptions): Promise<void> {
-  const paths = await daemonPaths(options.vault);
-  const pid = await readPid(paths.pidFile);
-  const running = pid !== null && (await isAlive(pid));
+  const snap = await getMcpDaemonStatus({
+    vault: options.vault,
+    host: options.host,
+    port: options.port,
+  });
   success(
     {
-      running,
-      pid: running ? pid : null,
-      pidFile: paths.pidFile,
-      logFile: paths.logFile,
+      running: snap.running,
+      pid: snap.pid,
+      healthOk: snap.healthOk,
+      url: snap.url,
+      health: snap.healthUrl,
+      pidFile: snap.pidFile,
+      logFile: snap.logFile,
     },
     options.json ?? false,
   );

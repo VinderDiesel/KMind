@@ -3,6 +3,8 @@ import { Command } from 'commander';
 import { resolveContext } from './context.js';
 import { fail } from './exit.js';
 import { cmdInit } from './commands/init.js';
+import { cmdSetup } from './commands/setup.js';
+import { cmdStatus } from './commands/status.js';
 import { cmdFeatureTreeEnsure } from './commands/feature-tree-cmd.js';
 import { cmdCompile } from './commands/compile.js';
 import { cmdSearch } from './commands/search.js';
@@ -90,6 +92,73 @@ program
       });
       await cmdInit(ctx, { project: cmdOpts.project });
       ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
+
+program
+  .command('setup')
+  .description(
+    'One-shot setup: init vault + install MCP/skills (git repo → project vault)',
+  )
+  .option(
+    '--project',
+    'Force project vault (.kmind-knowledge/) even outside auto-detect',
+    false,
+  )
+  .option('--personal', 'Force personal vault (~/.kmind)', false)
+  .option(
+    '--adapter <id>',
+    'Adapter to install (repeatable; default: cursor)',
+    (value: string, prev: string[]) => {
+      prev.push(value);
+      return prev;
+    },
+    [] as string[],
+  )
+  .action(
+    async (cmdOpts: {
+      project?: boolean;
+      personal?: boolean;
+      adapter?: string[];
+    }) => {
+      const opts = program.opts<{ json?: boolean; vault?: string }>();
+      try {
+        const ctx = await resolveContext({
+          vault: opts.vault,
+          json: opts.json,
+          allowMissing: true,
+        });
+        await cmdSetup(ctx, {
+          project: cmdOpts.project,
+          personal: cmdOpts.personal,
+          adapters: cmdOpts.adapter,
+          vault: opts.vault,
+        });
+        ctx.store.close();
+      } catch (err) {
+        fail(err, opts.json);
+      }
+    },
+  );
+
+program
+  .command('status')
+  .description(
+    'One-glance readiness: vault, MCP pin, daemons, and next step',
+  )
+  .option('--host <host>', 'MCP HTTP host to probe', '127.0.0.1')
+  .option('--port <n>', 'MCP HTTP port to probe', String(7822))
+  .action(async (cmdOpts: { host?: string; port?: string }) => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      await cmdStatus({
+        vault: opts.vault,
+        json: opts.json,
+        host: cmdOpts.host,
+        port: Number(cmdOpts.port),
+      });
     } catch (err) {
       fail(err, opts.json);
     }
@@ -337,7 +406,9 @@ program
 
 program
   .command('search')
-  .description('Hybrid search knowledge base')
+  .description(
+    'Hybrid search. Hides deprecated, expired, and superseded cards unless --include-stale',
+  )
   .argument('<query>', 'Search query')
   .option('--type <t>', 'Knowledge type filter')
   .option('--limit <n>', 'Max results', '10')
@@ -363,7 +434,9 @@ program
 
 program
   .command('pack')
-  .description('Context Pack: focus + neighborhood + anchors (ADR-002)')
+  .description(
+    'Context Pack: focus + neighborhood + anchors (ADR-002). Query uses the same freshness filter as search',
+  )
   .argument('[query]', 'Search query (optional if --id)')
   .option('--id <id>', 'Exact asset id (k-YYYY-MM-DD-NNN)')
   .option('--type <t>', 'Type filter when resolving via search')
@@ -395,7 +468,7 @@ program
 program
   .command('suggest-capture')
   .description(
-    'Smart-write suggestions without writing (ADR-002); confirm then kmind capture',
+    'Smart-write suggestions without writing (ADR-002), including freshness supersede hints; confirm then kmind capture',
   )
   .argument('<content>', 'Draft content to analyze')
   .option('--type <t>', 'Knowledge type hint')
