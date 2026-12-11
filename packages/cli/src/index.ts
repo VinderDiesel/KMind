@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { Command } from 'commander';
+import { KMindError } from '@kmind/shared';
 import { resolveContext } from './context.js';
 import { fail } from './exit.js';
 import { cmdInit } from './commands/init.js';
@@ -38,6 +39,7 @@ import {
   cmdBootstrapStatus,
   cmdBootstrapSyncTree,
 } from './commands/bootstrap.js';
+import { cmdBootstrapWizard } from './commands/bootstrap-wizard.js';
 import {
   cmdLlmSet,
   cmdLlmStatus,
@@ -62,6 +64,21 @@ import {
   cmdEvolutionScan,
   cmdEvolutionStatus,
 } from './commands/evolution.js';
+import {
+  cmdExperienceCapture,
+  cmdExperienceCandidateCreate,
+  cmdExperienceCandidateList,
+  cmdExperienceConfirmDrafts,
+  cmdExperienceDigest,
+  cmdExperienceInit,
+  cmdExperienceMigrateLayout,
+  cmdExperienceMine,
+  cmdExperienceReview,
+  cmdExperienceSync,
+  cmdExperienceTaxonomy,
+  cmdExperienceWhere,
+  resolveExperienceContext,
+} from './commands/experience.js';
 import * as readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 
@@ -193,6 +210,42 @@ const bootstrapCmd = program
   .description(
     'Knowledge-init: deterministic plan by default (ADR-004); --write runs LLM dig + capture (ADR-005)',
   );
+
+bootstrapCmd
+  .command('wizard')
+  .description(
+    '交互式项目知识库初始化：project → LLM → autoReview → 可选写入（推荐入口）',
+  )
+  .option('--project <name>', 'Project name (skip prompt)')
+  .option('--repo <path>', 'Code repo root (default: cwd)')
+  .action(async (cmdOpts: { project?: string; repo?: string }) => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      const ctx = await withVaultOrPrompt(opts);
+      const result = await cmdBootstrapWizard(ctx, {
+        project: cmdOpts.project,
+        repo: cmdOpts.repo,
+      });
+      if (!result.ran && result.skippedReason === 'no-wizard') {
+        fail(
+          new KMindError(
+            'bootstrap wizard 需要交互式 TTY；CI 请用 bootstrap run --write',
+            {
+              category: 'CONFIG_ERROR',
+              severity: 'low',
+              retryable: true,
+              suggestion:
+                'kmind bootstrap run --project <name> --repo . --write',
+            },
+          ),
+          opts.json,
+        );
+      }
+      ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
 
 bootstrapCmd
   .command('run')
@@ -1157,7 +1210,10 @@ llmCmd
   .option('--azure-deployment <name>', 'Azure OpenAI deployment name')
   .option('--json-mode <bool>', 'Send response_format=json_object (true|false, default true)')
   .option('--temperature <n>', 'Sampling temperature 0-2')
-  .option('--max-tokens <n>', 'Max output tokens')
+  .option(
+    '--max-tokens <n>',
+    'Max output tokens (0|none|unlimited = 不限制，默认不限制)',
+  )
   .option('--timeout-ms <n>', 'Request timeout in ms')
   .option('--max-input-chars <n>', 'Evidence budget per dig task')
   .action(
@@ -1299,5 +1355,404 @@ async function withVaultOrPrompt(opts: {
     throw err;
   }
 }
+
+const experience = program
+  .command('experience')
+  .description(
+    'Personal experience library (global vault: language → industry → cards)',
+  );
+
+experience
+  .command('init')
+  .description(
+    'Initialize personal experience vault + taxonomy.yaml（TTY 下引导可跳过配置）',
+  )
+  .option('--force-wizard', '强制再跑首次配置向导', false)
+  .option('--skip-wizard', '跳过首次配置向导', false)
+  .action(async (cmdOpts: { forceWizard?: boolean; skipWizard?: boolean }) => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      const ctx = await resolveExperienceContext(opts);
+      await cmdExperienceInit(ctx, {
+        force: cmdOpts.forceWizard === true,
+        skip: cmdOpts.skipWizard === true,
+      });
+      ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
+
+experience
+  .command('where')
+  .description('Show resolved personal vault path')
+  .action(async () => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      const ctx = await resolveExperienceContext(opts);
+      await cmdExperienceWhere(ctx);
+      ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
+
+experience
+  .command('capture <content>')
+  .description('Capture into personal tree (requires --language)')
+  .requiredOption('--language <id>', 'Language taxonomy id (e.g. typescript)')
+  .option('--industry <id>', 'Industry id (default: general)', 'general')
+  .option('--type <type>', 'Asset type', 'pitfall')
+  .option('--title <title>', 'Title')
+  .action(
+    async (
+      content: string,
+      cmdOpts: {
+        language: string;
+        industry?: string;
+        type?: string;
+        title?: string;
+      },
+    ) => {
+      const opts = program.opts<{ json?: boolean; vault?: string }>();
+      try {
+        const ctx = await resolveExperienceContext(opts);
+        await cmdExperienceCapture(ctx, content, cmdOpts);
+        ctx.store.close();
+      } catch (err) {
+        fail(err, opts.json);
+      }
+    },
+  );
+
+{
+  const candidate = experience
+    .command('candidate')
+    .description('Experience candidates (audit queue; not knowledge)');
+  candidate
+    .command('create <content>')
+    .requiredOption('--language <id>', 'Language id')
+    .option('--industry <id>', 'Industry id', 'general')
+    .option('--type <type>', 'Asset type', 'pitfall')
+    .option('--title <title>', 'Title')
+    .action(
+      async (
+        content: string,
+        cmdOpts: {
+          language: string;
+          industry?: string;
+          type?: string;
+          title?: string;
+        },
+      ) => {
+        const opts = program.opts<{ json?: boolean; vault?: string }>();
+        try {
+          const ctx = await resolveExperienceContext(opts);
+          await cmdExperienceCandidateCreate(ctx, content, cmdOpts);
+          ctx.store.close();
+        } catch (err) {
+          fail(err, opts.json);
+        }
+      },
+    );
+  candidate
+    .command('list')
+    .option('--status <status>', 'open|approved|rejected|merged')
+    .action(async (cmdOpts: { status?: string }) => {
+      const opts = program.opts<{ json?: boolean; vault?: string }>();
+      try {
+        const ctx = await resolveExperienceContext(opts);
+        await cmdExperienceCandidateList(ctx, cmdOpts);
+        ctx.store.close();
+      } catch (err) {
+        fail(err, opts.json);
+      }
+    });
+}
+
+experience
+  .command('review')
+  .description('Approve / reject / merge / delete candidates or assets')
+  .argument(
+    '<action>',
+    'approve|reject|merge|delete-candidate|delete-asset',
+  )
+  .requiredOption('--id <id>', 'Candidate or asset id')
+  .option('--prefer-existing <assetId>', 'For merge')
+  .option('--notes <text>', 'Reject notes')
+  .action(
+    async (
+      action: string,
+      cmdOpts: { id: string; preferExisting?: string; notes?: string },
+    ) => {
+      const opts = program.opts<{ json?: boolean; vault?: string }>();
+      try {
+        const ctx = await resolveExperienceContext(opts);
+        const allowed = [
+          'approve',
+          'reject',
+          'merge',
+          'delete-candidate',
+          'delete-asset',
+        ] as const;
+        if (!allowed.includes(action as (typeof allowed)[number])) {
+          throw new Error(`Unknown review action: ${action}`);
+        }
+        await cmdExperienceReview(
+          ctx,
+          action as (typeof allowed)[number],
+          {
+            id: cmdOpts.id,
+            preferExistingId: cmdOpts.preferExisting,
+            notes: cmdOpts.notes,
+          },
+        );
+        ctx.store.close();
+      } catch (err) {
+        fail(err, opts.json);
+      }
+    },
+  );
+
+experience
+  .command('digest')
+  .description('Generate daily experience digest (review entrypoint)')
+  .option('--date <YYYY-MM-DD>', 'Digest date (UTC)')
+  .option('--show', 'Print Markdown to stdout', false)
+  .action(async (cmdOpts: { date?: string; show?: boolean }) => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      const ctx = await resolveExperienceContext(opts);
+      await cmdExperienceDigest(ctx, cmdOpts);
+      ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
+
+{
+  const taxonomy = experience
+    .command('taxonomy')
+    .description('Language / industry vocabulary');
+  taxonomy
+    .command('list')
+    .description('List taxonomy')
+    .action(async () => {
+      const opts = program.opts<{ json?: boolean; vault?: string }>();
+      try {
+        const ctx = await resolveExperienceContext(opts);
+        await cmdExperienceTaxonomy(ctx, 'list');
+        ctx.store.close();
+      } catch (err) {
+        fail(err, opts.json);
+      }
+    });
+  taxonomy
+    .command('add-language')
+    .requiredOption('--language <id>', 'Language id')
+    .option('--label <label>', 'Display label')
+    .action(async (cmdOpts: { language: string; label?: string }) => {
+      const opts = program.opts<{ json?: boolean; vault?: string }>();
+      try {
+        const ctx = await resolveExperienceContext(opts);
+        await cmdExperienceTaxonomy(ctx, 'add-language', cmdOpts);
+        ctx.store.close();
+      } catch (err) {
+        fail(err, opts.json);
+      }
+    });
+  taxonomy
+    .command('add-industry')
+    .requiredOption('--language <id>', 'Language id')
+    .requiredOption('--industry <id>', 'Industry id')
+    .option('--label <label>', 'Display label')
+    .action(
+      async (cmdOpts: {
+        language: string;
+        industry: string;
+        label?: string;
+      }) => {
+        const opts = program.opts<{ json?: boolean; vault?: string }>();
+        try {
+          const ctx = await resolveExperienceContext(opts);
+          await cmdExperienceTaxonomy(ctx, 'add-industry', cmdOpts);
+          ctx.store.close();
+        } catch (err) {
+          fail(err, opts.json);
+        }
+      },
+    );
+}
+
+{
+  const sync = experience
+    .command('sync')
+    .description('Git remote slave sync for personal experience vault');
+  sync
+    .command('init')
+    .requiredOption('--remote <url>', 'Git remote URL')
+    .option('--branch <name>', 'Branch', 'main')
+    .option('--force-wizard', '强制再跑首次配置向导', false)
+    .option('--skip-wizard', '跳过首次配置向导', false)
+    .action(
+      async (cmdOpts: {
+        remote: string;
+        branch?: string;
+        forceWizard?: boolean;
+        skipWizard?: boolean;
+      }) => {
+        const opts = program.opts<{ json?: boolean; vault?: string }>();
+        try {
+          const ctx = await resolveExperienceContext(opts);
+          await cmdExperienceSync(ctx, 'init', {
+            remote: cmdOpts.remote,
+            branch: cmdOpts.branch,
+            onboard: {
+              force: cmdOpts.forceWizard === true,
+              skip: cmdOpts.skipWizard === true,
+            },
+          });
+          ctx.store.close();
+        } catch (err) {
+          fail(err, opts.json);
+        }
+      },
+    );
+  for (const action of ['push', 'pull', 'status', 'retry'] as const) {
+    sync
+      .command(action)
+      .description(`Git sync ${action}`)
+      .action(async () => {
+        const opts = program.opts<{ json?: boolean; vault?: string }>();
+        try {
+          const ctx = await resolveExperienceContext(opts);
+          await cmdExperienceSync(ctx, action);
+          ctx.store.close();
+        } catch (err) {
+          fail(err, opts.json);
+        }
+      });
+  }
+  sync
+    .command('history')
+    .option('--limit <n>', 'Log lines', '20')
+    .action(async (cmdOpts: { limit?: string }) => {
+      const opts = program.opts<{ json?: boolean; vault?: string }>();
+      try {
+        const ctx = await resolveExperienceContext(opts);
+        await cmdExperienceSync(ctx, 'history', {
+          limit: Number(cmdOpts.limit ?? 20),
+        });
+        ctx.store.close();
+      } catch (err) {
+        fail(err, opts.json);
+      }
+    });
+}
+
+experience
+  .command('migrate-layout')
+  .description('Move flat personal cards into language/industry directories')
+  .action(async () => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      const ctx = await resolveExperienceContext(opts);
+      await cmdExperienceMigrateLayout(ctx);
+      ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
+
+{
+  const mine = experience
+    .command('mine')
+    .description(
+      'Mine personal experience from registered local git repos (commits + uncommitted)',
+    );
+  mine
+    .command('register')
+    .requiredOption('--repo <path>', 'Local project git root')
+    .action(async (cmdOpts: { repo: string }) => {
+      const opts = program.opts<{ json?: boolean; vault?: string }>();
+      try {
+        const ctx = await resolveExperienceContext(opts);
+        await cmdExperienceMine(ctx, 'register', cmdOpts);
+        ctx.store.close();
+      } catch (err) {
+        fail(err, opts.json);
+      }
+    });
+  mine
+    .command('unregister')
+    .requiredOption('--repo <path>', 'Local project git root')
+    .action(async (cmdOpts: { repo: string }) => {
+      const opts = program.opts<{ json?: boolean; vault?: string }>();
+      try {
+        const ctx = await resolveExperienceContext(opts);
+        await cmdExperienceMine(ctx, 'unregister', cmdOpts);
+        ctx.store.close();
+      } catch (err) {
+        fail(err, opts.json);
+      }
+    });
+  mine
+    .command('list')
+    .description('List registered mine repos')
+    .action(async () => {
+      const opts = program.opts<{ json?: boolean; vault?: string }>();
+      try {
+        const ctx = await resolveExperienceContext(opts);
+        await cmdExperienceMine(ctx, 'list');
+        ctx.store.close();
+      } catch (err) {
+        fail(err, opts.json);
+      }
+    });
+  mine
+    .command('run')
+    .description('Scan registered repos → draft experience cards (LLM preferred)')
+    .option('--dry-run', 'Do not write cards', false)
+    .option('--no-working-tree', 'Skip uncommitted changes', false)
+    .action(async (cmdOpts: { dryRun?: boolean; workingTree?: boolean }) => {
+      const opts = program.opts<{ json?: boolean; vault?: string }>();
+      try {
+        const ctx = await resolveExperienceContext(opts);
+        await cmdExperienceMine(ctx, 'run', {
+          dryRun: cmdOpts.dryRun,
+          // commander --no-working-tree sets workingTree=false
+          noWorkingTree: cmdOpts.workingTree === false,
+        });
+        ctx.store.close();
+      } catch (err) {
+        fail(err, opts.json);
+      }
+    });
+}
+
+experience
+  .command('confirm-drafts')
+  .description(
+    'Publish draft experience cards (mine output) then optionally push git',
+  )
+  .option('--date <YYYY-MM-DD>', 'Only drafts from this UTC date')
+  .option('--push', 'Force push after confirm', false)
+  .option('--no-push', 'Do not push even if config says so', false)
+  .action(
+    async (cmdOpts: { date?: string; push?: boolean; noPush?: boolean }) => {
+      const opts = program.opts<{ json?: boolean; vault?: string }>();
+      try {
+        const ctx = await resolveExperienceContext(opts);
+        await cmdExperienceConfirmDrafts(ctx, {
+          date: cmdOpts.date,
+          push: cmdOpts.push,
+          noPush: cmdOpts.noPush,
+        });
+        ctx.store.close();
+      } catch (err) {
+        fail(err, opts.json);
+      }
+    },
+  );
 
 program.parseAsync(process.argv).catch((err) => fail(err, false));

@@ -15,6 +15,8 @@ export interface DigModuleInput {
   existingTitles: string[];
   maxCards: number;
   typeOptions: PromptTypeOption[];
+  /** Optional chat max_tokens; omit for provider default (unlimited). */
+  maxTokens?: number;
 }
 
 export interface DigModuleResult {
@@ -37,14 +39,19 @@ export async function digModuleWithLlm(
       { role: 'system', content: prompt.system },
       { role: 'user', content: prompt.user },
     ],
-    { json: true },
+    {
+      json: true,
+      ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
+    },
   );
   const allowed = input.evidence.files.map((file) => file.path);
   const parsed = parseGeneratedCards(raw, allowed);
   return {
     cards: parsed.cards,
     errors: parsed.errors,
-    ...(parsed.cards.length === 0 ? { rawPreview: raw.slice(0, 600) } : {}),
+    ...(parsed.cards.length === 0
+      ? { rawPreview: raw.slice(0, 800) }
+      : {}),
   };
 }
 
@@ -54,6 +61,7 @@ export interface RepairCardInput {
   reasons: string[];
   evidence: ModuleEvidence;
   candidateType?: string;
+  maxTokens?: number;
 }
 
 /**
@@ -77,7 +85,10 @@ export async function repairCardWithLlm(
       { role: 'system', content: prompt.system },
       { role: 'user', content: prompt.user },
     ],
-    { json: true },
+    {
+      json: true,
+      ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
+    },
   );
   return parseRepairedCard(
     raw,

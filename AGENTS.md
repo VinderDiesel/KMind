@@ -24,11 +24,13 @@ Skills（`kmind-capture` / `kmind-code-bridge`）是细则；本文是**默认�
 
 ---
 
-## 2. 写代码时的强制顺序（每次任务）
+## 2. 写代码 / 答业务问题时的强制顺序（每次任务）
 
-1. **查库** — 涉及已有模块 / 表结构 / 踩坑 / 架构取舍时，先 `kmind_pack`（或 `kmind_search`），禁止盲写导致重复造轮子、重复建相似表。
+1. **查库** — 下列场景须先 `kmind_pack` / `kmind_search`（可按 type 多轮），禁止只凭模型记忆作答或只捞一张架构总览：
+   - 改模块 / 建表 / 定方案 / 疑似踩坑（防重复造轮子）
+   - **需求评估、功能问答、案例分析、架构设计**（充分利用九类资产，见 §3）
 2. **查结构** — 需要符号 / 调用链 / 影响面时用 Codegraph（`codegraph_explore` + `projectPath`）；无索引再用 Read/Grep。
-3. **实现** — 遵守下文编码铁律；复用库内已有结论与锚点，不另起一套平行方案 unless 显式 supersede。
+3. **实现 / 作答** — 复用库内结论并点名资产 id+type；要推翻旧结论须新卡并 `supersedes` 旧 id。
 4. **沉淀** — 决策闭合、可复用实践、踩坑、架构取舍 → 走 `kmind_capture_suggest` → 人确认（或会话内等价确认）→ `kmind_capture`。用户不必说「记一下」。
 5. **验收知识完整性** — 整理某系统时：先 `kmind_bootstrap_preview` / `kmind bootstrap preview`（ADR-004 确定性盘点；输出 ≠ complete）→ 按 DigGroup 深挖 → capture → 必须 `kmind_coverage`；仅 `complete=true` / `claimCompleteAllowed=true` 可宣称整理完毕。断锚点文件（`broken_anchor_path`）与过期卡（`expired_asset`）否决 complete。`protocolViolation`（如 session 污染、24h 无 pack/search）须处理或明示，但不单独否决 complete。
 
@@ -44,18 +46,19 @@ Skills（`kmind-capture` / `kmind-code-bridge`）是细则；本文是**默认�
 
 ## 3. 知识类型与挂图（摘要）
 
-选 type 先 `kmind_asset_types`，细节见 skill `kmind-capture`。
+选 type 先 `kmind_asset_types`，细节见 skill `kmind-capture`。召回时按场景组合多类，禁止 `type_mono`（只搜架构）。
 
-| 场景 | type |
-|---|---|
-| 架构取舍 / 边界 / 数据流 | `architecture_design` |
-| 踩坑 / 误用 | `pitfall` |
-| 未解症状 | `problem` |
-| 可执行方案 | `problem_solution`（`links.solves`） |
-| 验证证据 | `outcome`（`links.verifies`） |
-| 工具 / CLI | `tool_usage` |
-| 流程 checklist | `process_spec` |
-| 可复用约定 | `best_practice` |
+| type | 写什么 | 召回场景示例 |
+|---|---|---|
+| `architecture_design` | 架构取舍 / 边界 / 数据流 | 架构设计、需求边界 |
+| `pitfall` | 踩坑 / 误用 | 需求风险、案例分析、排障 |
+| `problem` | 未解症状 | 案例分析起点、需求缺口 |
+| `problem_solution` | 可执行方案（`links.solves`） | 案例方案、功能怎么做 |
+| `outcome` | 验证证据（`links.verifies`） | 案例是否验证、上线结果 |
+| `tool_usage` | 工具 / CLI | 功能问答（怎么用） |
+| `process_spec` | 流程 checklist | 需求评估、发布/验收步骤 |
+| `best_practice` | 可复用约定 | 评估标准、设计约束 |
+| `code_snippet` | 可复用片段（须锚点） | 功能问答、落地示例 |
 
 架构 / 流程 / 片段类：**必须**代码锚点（路径 + 符号）。一卡一事；禁止目录空文。
 
@@ -122,14 +125,14 @@ Skills（`kmind-capture` / `kmind-code-bridge`）是细则；本文是**默认�
 <!-- kmind:agent-protocol:start -->
 ## KMind 团队知识协议（强制）
 
-所有 AI 编码工具必须遵守。目标：**写代码前先查团队知识；定案后自动沉淀；知识跟 git 走。**
+所有 AI 编码工具必须遵守。目标：**答需求/功能/案例/架构与写代码前先查团队知识（九类资产用全）；定案后自动沉淀；知识跟 git 走。**
 
 ### 强制顺序（每个开发任务）
 
-1. **查知识** — 改模块 / 建表 / 定方案 / 疑似踩坑前，先 `kmind_pack`（或 `kmind_search`）。禁止重复造轮子、重复建相似表。
+1. **查知识** — 改模块 / 建表 / 定方案 / 疑似踩坑，以及 **需求评估、功能问答、案例分析、架构设计** 前，先 `kmind_pack` / `kmind_search`（可按 type 多轮）。禁止重复造轮子；禁止只引用架构总览而忽略 pitfall/problem/outcome/process 等。
 2. **对照功能树** — 打开 `.kmind-knowledge/FEATURE_TREE.md`；缺行先补盘点，capture 后把状态改为 `done` + 资产 id。
 3. **查代码结构** — 有 Codegraph 用 `codegraph_explore`（传 `projectPath`）；否则 Read/Grep。
-4. **实现** — 优先复用库内已有结论；要推翻旧结论须新卡并 `supersedes` 旧 id。
+4. **实现 / 作答** — 优先复用库内结论并标明资产 type；要推翻旧结论须新卡并 `supersedes` 旧 id。
 5. **沉淀** — 决策闭合、踩坑、可复用实践 → `kmind_asset_types` → `kmind_capture_suggest` → `kmind_capture`。用户不必说「记一下」。
 6. **整理某系统** — 必须 `kmind_coverage` + 功能树无关键 `todo`；仅 `complete=true`（`claimCompleteAllowed`）且题单可答才可宣称完成。断锚点/过期卡否决 complete；`protocolViolation`（session 污染、24h 无召回）须处理或明示，不单独否决 complete。
 

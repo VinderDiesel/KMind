@@ -22,6 +22,14 @@ export function parseGeneratedCards(
   const errors: string[] = [];
   const parsed = extractJson(raw);
   if (parsed === null) {
+    if (looksLikeTruncatedJson(raw)) {
+      return {
+        cards: [],
+        errors: [
+          'LLM JSON 疑似被 maxTokens 截断；请提高或删除 llm.maxTokens（默认不限制）后重试',
+        ],
+      };
+    }
     return { cards: [], errors: ['LLM 输出中没有可解析的 JSON'] };
   }
 
@@ -185,22 +193,22 @@ function dedupeAnchors(anchors: CodeAnchor[]): CodeAnchor[] {
   return out;
 }
 
+/**
+ * Extract a JSON value from model output.
+ * Prefers brace-balanced objects/arrays over naive first `{` … last `}`
+ * (which breaks when output is truncated mid-string).
+ */
 function extractJson(raw: string): unknown | null {
-  let text = raw.trim();
-  const fence = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  let text = stripThinkTags(raw).trim();
+  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fence?.[1]) text = fence[1].trim();
 
-  const candidates: string[] = [];
-  const firstObj = text.indexOf('{');
-  const lastObj = text.lastIndexOf('}');
-  if (firstObj >= 0 && lastObj > firstObj) {
-    candidates.push(text.slice(firstObj, lastObj + 1));
-  }
-  const firstArr = text.indexOf('[');
-  const lastArr = text.lastIndexOf(']');
-  if (firstArr >= 0 && lastArr > firstArr) {
-    candidates.push(text.slice(firstArr, lastArr + 1));
-  }
+  const candidates = [
+    ...extractBalancedJsonSnippets(text, '{', '}'),
+    ...extractBalancedJsonSnippets(text, '[', ']'),
+  ];
+  // Fallback for well-formed whole-string JSON
+  candidates.push(text);
 
   for (const candidate of candidates) {
     try {
@@ -210,6 +218,87 @@ function extractJson(raw: string): unknown | null {
     }
   }
   return null;
+}
+
+function stripThinkTags(raw: string): string {
+  return raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+}
+
+/**
+ * Collect balanced `{…}` / `[…]` snippets (string-aware).
+ * Skips truncated fragments that never rebalance.
+ */
+function extractBalancedJsonSnippets(
+  text: string,
+  open: '{' | '[',
+  close: '}' | ']',
+): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] !== open) continue;
+    let depth = 0;
+    let inString = false;
+    let escape = false;
+    for (let j = i; j < text.length; j += 1) {
+      const ch = text[j]!;
+      if (inString) {
+        if (escape) {
+          escape = false;
+          continue;
+        }
+        if (ch === '\\') {
+          escape = true;
+          continue;
+        }
+        if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+        continue;
+      }
+      if (ch === open) depth += 1;
+      else if (ch === close) {
+        depth -= 1;
+        if (depth === 0) {
+          out.push(text.slice(i, j + 1));
+          break;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** True when output looks like truncated JSON (opened but never closed). */
+export function looksLikeTruncatedJson(raw: string): boolean {
+  const text = stripThinkTags(raw).trim();
+  if (!text.includes('{') && !text.includes('[')) return false;
+  if (extractJson(raw) !== null) return false;
+  let depth = 0;
+  let inString = false;
+  let escape = false;
+  for (const ch of text) {
+    if (inString) {
+      if (escape) {
+        escape = false;
+        continue;
+      }
+      if (ch === '\\') {
+        escape = true;
+        continue;
+      }
+      if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === '{' || ch === '[') depth += 1;
+    else if (ch === '}' || ch === ']') depth -= 1;
+  }
+  return depth > 0 || inString;
 }
 
 function normalizePath(value: string): string {

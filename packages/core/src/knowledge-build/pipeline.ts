@@ -2,14 +2,17 @@ import type {
   BootstrapPlan,
   DigTask,
   GeneratedKnowledgeCard,
+  KnowledgeType,
 } from '@kmind/shared';
 import { KMindError } from '@kmind/shared';
 import type { AssetTypeRegistry } from '../asset-types/registry.js';
 import { hashBootstrapPlan, markBootstrapProgressTask } from '../bootstrap/index.js';
 import { isOverviewTitle } from '../compiler/capture-quality.js';
+import { reviewAutoDraft } from '../experience/auto-review.js';
 import type { LlmClient, ResolvedLlmConfig } from '../llm/types.js';
 import type { OntologyEvolver } from '../ontology/ontology-evolver.js';
 import type { OntologyRegistry } from '../ontology/ontology-registry.js';
+import { MarkdownStore } from '../storage/markdown-store.js';
 import type { SqliteStore } from '../storage/sqlite-store.js';
 import type { Vault } from '../storage/vault.js';
 import {
@@ -35,7 +38,10 @@ export interface KnowledgeBuildOptions {
   repoRoot: string;
   plan: BootstrapPlan;
   llm: LlmClient;
-  llmConfig: Pick<ResolvedLlmConfig, 'maxInputChars'>;
+  llmConfig: Pick<ResolvedLlmConfig, 'maxInputChars'> & {
+    /** Dig/repair chat budget; below 8192 is raised automatically. */
+    maxTokens?: number;
+  };
   /** Only dig this DigGroup label (exact match). */
   group?: string;
   /** Cap tasks for this run (all when omitted). */
@@ -317,6 +323,9 @@ async function buildOneTask(
       existingTitles: args.titleHints,
       maxCards: args.maxCards,
       typeOptions: args.typeOptions,
+      ...(options.llmConfig.maxTokens !== undefined
+        ? { maxTokens: options.llmConfig.maxTokens }
+        : {}),
     });
     cards = dig.cards;
     if (cards.length === 0) {
@@ -399,6 +408,9 @@ async function buildOneTask(
           reasons: quality.reasons,
           evidence,
           candidateType: task.candidateType,
+          ...(options.llmConfig.maxTokens !== undefined
+            ? { maxTokens: options.llmConfig.maxTokens }
+            : {}),
         });
         if (repaired && args.enabledTypes.has(repaired.type)) {
           current = repaired;
@@ -457,7 +469,22 @@ async function buildOneTask(
         args.onRejected();
       } else {
         cardReport.status = 'captured';
-        if (captured.assetId) cardReport.assetId = captured.assetId;
+        if (captured.assetId) {
+          cardReport.assetId = captured.assetId;
+          try {
+            await stampBootstrapAutoReview(args.deps, {
+              assetId: captured.assetId,
+              taskId: task.id,
+              title: current.title,
+              type: current.type,
+              content: current.content,
+              confidence: current.confidence ?? 0.7,
+              llm: options.llm,
+            });
+          } catch {
+            // Capture already succeeded; leave card as draft without promote stamp.
+          }
+        }
         args.onCaptured(
           captured.assetId ?? '',
           current.title,
@@ -619,6 +646,58 @@ function errorMessage(err: unknown): string {
 
 function normalizeTitle(title: string): string {
   return title.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/**
+ * Stamp bootstrap provenance and apply vault autoReview:
+ * promote → reviewed/published (searchable); otherwise stay draft (hidden by default).
+ */
+async function stampBootstrapAutoReview(
+  deps: KnowledgeBuildDeps,
+  input: {
+    assetId: string;
+    taskId: string;
+    title: string;
+    type: KnowledgeType;
+    content: string;
+    confidence: number;
+    llm: LlmClient;
+  },
+): Promise<void> {
+  const asset = await deps.store.getAsset(input.assetId);
+  if (!asset) return;
+
+  const config = await deps.vault.getConfig();
+  const review = await reviewAutoDraft({
+    draft: {
+      title: input.title,
+      type: input.type,
+      content: input.content,
+      confidence: input.confidence,
+      decidedBy: 'llm',
+    },
+    policy: config.bootstrap.autoReview,
+    llm: input.llm,
+    assetTypes: deps.assetTypes,
+    judgeRole: '项目知识库 Bootstrap 自动审稿人',
+  });
+
+  const next = {
+    ...asset,
+    status: review.promote ? review.promoteTo : ('draft' as const),
+    metadata: {
+      ...asset.metadata,
+      autoSource: 'bootstrap',
+      bootstrapTaskId: input.taskId,
+      autoReview: {
+        passed: review.promote,
+        reasons: review.reasons,
+      },
+    },
+  };
+  const md = new MarkdownStore(deps.vault.knowledgeDir);
+  await md.write(next);
+  await deps.store.upsertAsset(next);
 }
 
 function clamp(value: number, min: number, max: number): number {

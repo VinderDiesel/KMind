@@ -28,6 +28,14 @@ Effect levels: `read` | `write` | `sensitive`
 | `kmind_graph_query` | sensitive | Cypher-like graph query |
 | `kmind_export` | sensitive | Export vault (`tar.gz` / `git`；可选 project/type；`initGit`) |
 | `kmind_import` | sensitive | Import vault（`merge` + `conflict`: skip/overwrite/rename） |
+| `kmind_experience_taxonomy` | write | 个人经验词表：`list` / `add-language` / `add-industry`（内置 `general`，可自增） |
+| `kmind_experience_candidate` | write | 候选经验：`create` / `list`（只写 `audit/`，不进 knowledge） |
+| `kmind_experience_review` | write | 审核：`approve` / `reject` / `merge` / `delete-candidate` / `delete-asset` |
+| `kmind_experience_digest` | read | 生成/查看每日经验日报 |
+| `kmind_experience_sync` | sensitive | 个人库 Git 从库：`init` / `push` / `pull` / `status` / `retry` / `history` |
+| `kmind_experience_capture` | write | 直接写入个人经验树（`project=personal` + language/industry） |
+| `kmind_experience_mine` | write | 注册/扫描本地 git 仓（提交历史+未提交）→ draft 经验卡 |
+| `kmind_experience_confirm_drafts` | write | 批量确认 draft→reviewed，可选 push 个人经验 Git |
 
 Write/sensitive tools require confirmation or `autoApprove` whitelist (M2).
 

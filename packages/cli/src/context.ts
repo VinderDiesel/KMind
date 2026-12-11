@@ -1,6 +1,8 @@
 import {
   createVault,
   resolveVaultRoot,
+  resolvePersonalVaultRoot,
+  PROJECT_VAULT_DIRNAME,
   SqliteStore,
   OntologyRegistry,
   OntologyEvolver,
@@ -25,22 +27,38 @@ export interface AppContext {
   assetTypes: AssetTypeRegistry;
   adapters: Adapter[];
   json: boolean;
+  /** personal | project | explicit */
+  vaultScope: 'personal' | 'project' | 'explicit';
 }
 
 /**
  * Resolve vault and open sqlite; throws CONFIG_ERROR if missing unless allowMissing.
- * Vault root: `--vault` → nearest `.kmind-knowledge/` → `~/.kmind`.
+ * Vault root: `--vault` → nearest `.kmind-knowledge/` → personal default
+ * (darwin `~/.kmind`, linux XDG, win32 LOCALAPPDATA).
+ * Pass `personal: true` to force the personal experience vault.
  */
 export async function resolveContext(options: {
   vault?: string;
   json?: boolean;
   allowMissing?: boolean;
   cwd?: string;
+  /** Force personal (global) vault; ignores project `.kmind-knowledge/`. */
+  personal?: boolean;
 }): Promise<AppContext> {
-  const root = await resolveVaultRoot({
-    explicit: options.vault,
-    cwd: options.cwd,
-  });
+  let root: string;
+  let vaultScope: AppContext['vaultScope'];
+  if (options.vault) {
+    root = await resolveVaultRoot({ explicit: options.vault, cwd: options.cwd });
+    vaultScope = 'explicit';
+  } else if (options.personal) {
+    root = await resolvePersonalVaultRoot();
+    vaultScope = 'personal';
+  } else {
+    root = await resolveVaultRoot({ cwd: options.cwd });
+    vaultScope = root.split(/[/\\]/).includes(PROJECT_VAULT_DIRNAME)
+      ? 'project'
+      : 'personal';
+  }
   const vault = createVault(root);
   const exists = await vault.exists();
   if (!exists && !options.allowMissing) {
@@ -75,5 +93,6 @@ export async function resolveContext(options: {
     assetTypes,
     adapters,
     json: options.json ?? false,
+    vaultScope,
   };
 }

@@ -13,6 +13,7 @@ import { inferCodeRootFromVault } from './anchor-fs.js';
 import { assessCoverageWithProtocol } from './coverage-with-protocol.js';
 import { buildContextPack } from './context-pack.js';
 import { applyReadFreshness } from '../lifecycle/apply-freshness.js';
+import { omitPendingMineDrafts } from '../experience/auto-review.js';
 import {
   isCurrentView,
   isVisibleAt,
@@ -81,7 +82,7 @@ export function createQueryEngine(
             return r;
           })
           .sort((a, b) => b.score - a.score);
-        results = (
+        results = omitPendingMineDrafts(
           await applyReadFreshness(store, fused, {
             now,
             asOf: q.asOf,
@@ -90,7 +91,8 @@ export function createQueryEngine(
             filterStale: runtime.filterStale,
             judge,
             modelConfidence: runtime.modelConfidence,
-          })
+          }),
+          q.status,
         ).slice(0, limit);
         return results;
       } finally {

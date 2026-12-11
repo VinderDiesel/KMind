@@ -15,6 +15,10 @@ export interface SearchQuery {
   project?: string;
   status?: KnowledgeStatus;
   tags?: string[];
+  /** Personal experience: filter by metadata.language (post-filter). */
+  language?: string;
+  /** Personal experience: filter by metadata.industry (post-filter). */
+  industry?: string;
   limit?: number;
   minConfidence?: number;
 }
@@ -250,7 +254,24 @@ export class SqliteStore {
       .all(...(params as Array<string | number | null>)) as Array<
       Record<string, unknown>
     >;
-    return rows.map(rowToAsset);
+    let assets = rows.map(rowToAsset);
+    if (q.language) {
+      const lang = q.language;
+      assets = assets.filter(
+        (a) =>
+          a.metadata?.language === lang ||
+          a.tags.includes(`lang:${lang}`),
+      );
+    }
+    if (q.industry) {
+      const industry = q.industry;
+      assets = assets.filter(
+        (a) =>
+          a.metadata?.industry === industry ||
+          a.tags.includes(`industry:${industry}`),
+      );
+    }
+    return assets;
   }
 
   async countAssets(): Promise<number> {

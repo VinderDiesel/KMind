@@ -21,7 +21,6 @@ function resolved(
     azureDeployment: '',
     jsonMode: true,
     temperature: 0.2,
-    maxTokens: 2048,
     timeoutMs: 5_000,
     maxInputChars: 24_000,
     source: 'config',
@@ -66,6 +65,25 @@ describe('createLlmClient', () => {
     const body = bodyOf(captured[0]!);
     expect(body.model).toBe('gpt-4o-mini');
     expect(body.response_format).toEqual({ type: 'json_object' });
+    expect(body.max_tokens).toBeUndefined();
+  });
+
+  it('given maxTokens unset when openai chat then omits max_tokens', async () => {
+    const { fetchImpl, captured } = fakeFetch({
+      choices: [{ message: { content: 'ok' } }],
+    });
+    const client = createLlmClient(resolved(), fetchImpl);
+    await client.chat([{ role: 'user', content: 'hi' }]);
+    expect(bodyOf(captured[0]!).max_tokens).toBeUndefined();
+  });
+
+  it('given maxTokens set when openai chat then sends max_tokens', async () => {
+    const { fetchImpl, captured } = fakeFetch({
+      choices: [{ message: { content: 'ok' } }],
+    });
+    const client = createLlmClient(resolved({ maxTokens: 1024 }), fetchImpl);
+    await client.chat([{ role: 'user', content: 'hi' }]);
+    expect(bodyOf(captured[0]!).max_tokens).toBe(1024);
   });
 
   it('given anthropic when chat then separates system and uses x-api-key', async () => {
@@ -95,6 +113,8 @@ describe('createLlmClient', () => {
     const body = bodyOf(captured[0]!);
     expect(body.system).toBe('be terse');
     expect(body.messages).toEqual([{ role: 'user', content: 'hi' }]);
+    // Anthropic requires max_tokens; unset config → high fallback.
+    expect(body.max_tokens).toBe(16_384);
   });
 
   it('given azure when chat then uses deployment path and api-key header', async () => {
@@ -258,9 +278,114 @@ describe('createLlmClient', () => {
     const { fetchImpl } = fakeFetch({ choices: [{ message: { content: '' } }] });
     const client = createLlmClient(resolved(), fetchImpl);
 
-    await expect(
-      client.chat([{ role: 'user', content: 'hi' }]),
-    ).rejects.toThrow(/空内容/);
+    try {
+      await client.chat([{ role: 'user', content: 'hi' }]);
+      expect.unreachable('expected throw');
+    } catch (err) {
+      expect(err).toBeInstanceOf(KMindError);
+      expect((err as KMindError).message).toMatch(/空内容/);
+      expect((err as KMindError).suggestion).toMatch(/json-mode false/);
+      expect((err as KMindError).suggestion).toMatch(/llm test/);
+    }
+  });
+
+  it('given empty content with JSON reasoning_content when chat then uses reasoning', async () => {
+    const { fetchImpl } = fakeFetch({
+      choices: [
+        {
+          message: {
+            content: '',
+            reasoning_content: '{"cards":[]}',
+          },
+        },
+      ],
+    });
+    const client = createLlmClient(
+      resolved({ provider: 'openai-compatible', baseUrl: 'http://gw/v1' }),
+      fetchImpl,
+    );
+    const reply = await client.chat([{ role: 'user', content: 'hi' }], {
+      json: true,
+    });
+    expect(reply).toBe('{"cards":[]}');
+  });
+
+  it('given empty content with prose reasoning when json chat then retries', async () => {
+    let calls = 0;
+    const fetchImpl = (async (
+      _url: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: '',
+                  reasoning_content: '先思考再回答，这里没有 JSON',
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      expect(body.response_format).toBeUndefined();
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '{"ok":true}' } }],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }) as typeof fetch;
+
+    const client = createLlmClient(
+      resolved({ provider: 'openai-compatible', baseUrl: 'http://gw/v1' }),
+      fetchImpl,
+    );
+    const reply = await client.chat([{ role: 'user', content: 'hi' }], {
+      json: true,
+    });
+    expect(reply).toBe('{"ok":true}');
+    expect(calls).toBe(2);
+  });
+
+  it('given empty json_object reply when chat then retries without response_format', async () => {
+    let calls = 0;
+    const fetchImpl = (async (
+      _url: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      calls += 1;
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      if (calls === 1) {
+        expect(body.response_format).toEqual({ type: 'json_object' });
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: '' } }] }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      expect(body.response_format).toBeUndefined();
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '{"ok":true}' } }],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }) as typeof fetch;
+
+    const client = createLlmClient(
+      resolved({ provider: 'openai-compatible', baseUrl: 'http://gw/v1' }),
+      fetchImpl,
+    );
+    const reply = await client.chat([{ role: 'user', content: 'hi' }], {
+      json: true,
+    });
+    expect(reply).toBe('{"ok":true}');
+    expect(calls).toBe(2);
   });
 
   it('given network failure when chat then throws retryable ADAPTER_ERROR', async () => {

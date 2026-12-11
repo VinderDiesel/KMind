@@ -1,13 +1,16 @@
 export { createVault, type Vault } from './storage/vault.js';
 export {
   resolveVaultRoot,
+  resolvePersonalVaultRoot,
+  defaultPersonalVaultPath,
   findProjectVault,
   projectVaultPath,
   PROJECT_VAULT_DIRNAME,
   type ResolveVaultRootOptions,
+  type ResolvePersonalVaultOptions,
 } from './storage/resolve-vault.js';
 
-export { MarkdownStore } from './storage/markdown-store.js';
+export { MarkdownStore, locationFromAsset, type KnowledgeLocation } from './storage/markdown-store.js';
 export { SqliteStore, type SearchQuery as StoreSearchQuery } from './storage/sqlite-store.js';
 export { BlobStore } from './storage/blob-store.js';
 export { FieldEncryption } from './storage/encryption.js';
@@ -307,3 +310,95 @@ export { traceLifecycle } from './observability/trace.js';
 // ADR-005: LLM providers + evidence-grounded knowledge build.
 export * from './llm/index.js';
 export * from './knowledge-build/index.js';
+
+// Personal experience library (global vault: language → industry → cards).
+export {
+  TAXONOMY_FILENAME,
+  taxonomyPath,
+  emptyTaxonomy,
+  loadTaxonomy,
+  saveTaxonomy,
+  ensureTaxonomy,
+  addLanguage,
+  addIndustry,
+  ensureLanguageIndustry,
+} from './experience/taxonomy.js';
+export {
+  experienceCandidatesDir,
+  createExperienceCandidate,
+  loadExperienceCandidate,
+  listExperienceCandidates,
+  updateExperienceCandidate,
+  saveCandidate,
+  digestCandidateIds,
+  type CreateExperienceCandidateInput,
+} from './experience/candidates.js';
+export {
+  experienceDigestsDir,
+  buildExperienceDigest,
+  loadExperienceDigest,
+  renderExperienceDigestMarkdown,
+} from './experience/digest.js';
+export {
+  capturePersonalExperience,
+  type CapturePersonalExperienceInput,
+  type CapturePersonalExperienceDeps,
+  type CapturePersonalExperienceResult,
+} from './experience/capture.js';
+export {
+  approveExperienceCandidate,
+  rejectExperienceCandidate,
+  mergeExperienceCandidate,
+  deleteExperienceCandidate,
+  deleteExperienceAsset,
+} from './experience/review.js';
+export {
+  PERSONAL_GIT_ALLOWLIST,
+  ensurePersonalGitIgnore,
+  initPersonalGitSync,
+  pushPersonalGitSync,
+  pullPersonalGitSync,
+  retryPersonalGitSync,
+  personalGitSyncStatus,
+  personalGitHistory,
+  maybeAutoPushAfterReview,
+} from './experience/sync.js';
+export {
+  loadPersonalSyncState,
+  savePersonalSyncState,
+  enqueueSyncAction,
+  loadSyncQueue,
+  personalSyncStatePath,
+} from './experience/sync-state.js';
+export { migratePersonalExperienceLayout } from './experience/migrate-layout.js';
+export {
+  collectGitChangeUnits,
+  inferLanguage,
+} from './experience/git-miner.js';
+export {
+  experienceMineCursorPath,
+  loadExperienceMineCursor,
+  saveExperienceMineCursor,
+  lookbackSinceIso,
+} from './experience/mine-cursor.js';
+export { draftFromGitChangeUnit } from './experience/mine-draft.js';
+export {
+  reviewMinedDraft,
+  reviewAutoDraft,
+  isPendingMineDraft,
+  isPendingAutoDraft,
+  omitPendingMineDrafts,
+  omitPendingAutoDrafts,
+} from './experience/auto-review.js';
+export {
+  registerMineRepo,
+  unregisterMineRepo,
+  listMineRepos,
+  runExperienceMine,
+  type ExperienceMineDeps,
+  type RunExperienceMineOptions,
+} from './experience/mine-run.js';
+export {
+  confirmExperienceDrafts,
+  type ConfirmDraftsResult,
+} from './experience/confirm-drafts.js';

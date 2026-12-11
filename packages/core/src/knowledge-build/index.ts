@@ -17,6 +17,7 @@ export {
 export {
   parseGeneratedCards,
   parseRepairedCard,
+  looksLikeTruncatedJson,
   type ParseGeneratedCardsResult,
 } from './parse.js';
 export {

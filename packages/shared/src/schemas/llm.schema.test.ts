@@ -18,10 +18,10 @@ describe('LlmConfigSchema', () => {
       azureDeployment: '',
       jsonMode: true,
       temperature: 0.2,
-      maxTokens: 2048,
       timeoutMs: 120_000,
       maxInputChars: 24_000,
     });
+    expect(parsed.maxTokens).toBeUndefined();
   });
 
   it('given unknown provider when parse then fails', () => {

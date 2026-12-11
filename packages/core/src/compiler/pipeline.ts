@@ -308,7 +308,10 @@ class PipelineImpl implements CompilePipeline {
           rawPath: relativePath,
           terminal: relativePath.includes('manual') ? 'manual' : 'claude-code',
           timestamp: now.toISOString(),
-          metadata: withCodeAnchorsMetadata({}, anchors),
+          metadata: withCodeAnchorsMetadata(
+            { ...(candidate.metadataHint ?? {}) },
+            anchors,
+          ),
           related: candidate.relatedHint,
           links: candidate.linksHint,
         });

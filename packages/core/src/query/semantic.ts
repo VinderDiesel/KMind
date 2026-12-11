@@ -1,5 +1,6 @@
 import type { SqliteStore } from '../storage/sqlite-store.js';
 import { hashEmbed } from '../compiler/embedder.js';
+import { omitPendingMineDrafts } from '../experience/auto-review.js';
 import type { SearchQuery, SearchResult } from './types.js';
 
 /**
@@ -36,7 +37,7 @@ export async function semanticSearch(
       matchedBy: ['semantic'],
     });
   }
-  return results;
+  return omitPendingMineDrafts(results, q.status);
 }
 
 export function cosine(a: Float32Array, b: Float32Array): number {

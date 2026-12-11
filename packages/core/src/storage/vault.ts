@@ -1,8 +1,8 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import YAML from 'yaml';
 import { KMindConfigSchema, type KMindConfig, KMindError } from '@kmind/shared';
+import { defaultPersonalVaultPath } from './resolve-vault.js';
 
 export interface Vault {
   readonly root: string;
@@ -22,10 +22,11 @@ export interface Vault {
 }
 
 /**
- * Create a Vault rooted at the given path (default ~/.kmind).
+ * Create a Vault rooted at the given path
+ * (default: cross-platform personal vault via `defaultPersonalVaultPath`).
  */
 export function createVault(root?: string): Vault {
-  const vaultRoot = root ?? path.join(os.homedir(), '.kmind');
+  const vaultRoot = root ?? defaultPersonalVaultPath();
   return new VaultImpl(vaultRoot);
 }
 
@@ -79,6 +80,37 @@ class VaultImpl implements Vault {
       await fs.access(ontologyPath);
     } catch {
       await fs.writeFile(ontologyPath, DEFAULT_ONTOLOGY, 'utf8');
+    }
+
+    const taxonomyPath = path.join(this.root, 'taxonomy.yaml');
+    try {
+      await fs.access(taxonomyPath);
+    } catch {
+      await fs.writeFile(
+        taxonomyPath,
+        'version: "1"\nlanguages: []\n',
+        'utf8',
+      );
+    }
+
+    const gitignorePath = path.join(this.root, '.gitignore');
+    try {
+      await fs.access(gitignorePath);
+    } catch {
+      await fs.writeFile(
+        gitignorePath,
+        [
+          'raw/',
+          'index.db',
+          'index/',
+          'audit/',
+          'diagnostics/',
+          '*.db',
+          '.DS_Store',
+          '',
+        ].join('\n'),
+        'utf8',
+      );
     }
   }
 

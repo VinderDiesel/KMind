@@ -3,18 +3,34 @@ import path from 'node:path';
 import matter from 'gray-matter';
 import {
   KnowledgeAssetSchema,
+  PERSONAL_EXPERIENCE_PROJECT,
+  TaxonomyIdSchema,
   type KnowledgeAsset,
   KMindError,
 } from '@kmind/shared';
 
+export interface KnowledgeLocation {
+  language: string;
+  industry: string;
+}
+
 /**
  * Read/write knowledge assets as Markdown with YAML frontmatter.
+ * Personal experience cards live under `knowledge/{language}/{industry}/{id}.md`.
+ * Other assets stay flat under `knowledge/{id}.md` (legacy / project vault).
  */
 export class MarkdownStore {
   constructor(private readonly knowledgeDir: string) {}
 
-  /** Absolute path for an asset id. */
-  pathFor(id: string): string {
+  /**
+   * Absolute path for an asset id (optional language/industry tree).
+   */
+  pathFor(id: string, location?: KnowledgeLocation): string {
+    if (location) {
+      const language = assertTaxonomySegment(location.language);
+      const industry = assertTaxonomySegment(location.industry);
+      return path.join(this.knowledgeDir, language, industry, `${id}.md`);
+    }
     return path.join(this.knowledgeDir, `${id}.md`);
   }
 
@@ -31,17 +47,30 @@ export class MarkdownStore {
       body,
       stripUndefinedDeep(front) as Record<string, unknown>,
     );
-    const filePath = this.pathFor(parsed.id);
+
+    const location = locationFromAsset(parsed);
+    const existing = await this.findPath(parsed.id);
+    let filePath: string;
+    if (location) {
+      filePath = this.pathFor(parsed.id, location);
+      if (existing && existing !== filePath) {
+        await fs.unlink(existing).catch(() => undefined);
+      }
+    } else {
+      filePath = existing ?? this.pathFor(parsed.id);
+    }
+
     await fs.mkdir(path.dirname(filePath), { recursive: true });
     await fs.writeFile(filePath, content, 'utf8');
     return filePath;
   }
 
   /**
-   * Read a knowledge asset from Markdown.
+   * Read a knowledge asset from Markdown (searches flat + nested trees).
    */
   async read(id: string): Promise<KnowledgeAsset | null> {
-    const filePath = this.pathFor(id);
+    const filePath = await this.findPath(id);
+    if (!filePath) return null;
     try {
       const raw = await fs.readFile(filePath, 'utf8');
       return parseMarkdown(raw);
@@ -51,17 +80,22 @@ export class MarkdownStore {
   }
 
   /**
-   * List all knowledge Markdown files.
+   * Find absolute path for an asset id, or null.
+   */
+  async findPath(id: string): Promise<string | null> {
+    const files = await this.list();
+    const target = `${id}.md`;
+    for (const filePath of files) {
+      if (path.basename(filePath) === target) return filePath;
+    }
+    return null;
+  }
+
+  /**
+   * List all knowledge Markdown files (recursive).
    */
   async list(): Promise<string[]> {
-    try {
-      const entries = await fs.readdir(this.knowledgeDir);
-      return entries
-        .filter((f) => f.endsWith('.md'))
-        .map((f) => path.join(this.knowledgeDir, f));
-    } catch {
-      return [];
-    }
+    return walkMarkdownFiles(this.knowledgeDir);
   }
 
   /**
@@ -81,6 +115,77 @@ export class MarkdownStore {
       });
     }
   }
+
+  /**
+   * Delete asset file if present.
+   */
+  async remove(id: string): Promise<boolean> {
+    const filePath = await this.findPath(id);
+    if (!filePath) return false;
+    await fs.unlink(filePath);
+    return true;
+  }
+}
+
+/**
+ * Parse language/industry location from a personal asset.
+ */
+export function locationFromAsset(
+  asset: KnowledgeAsset,
+): KnowledgeLocation | null {
+  if (asset.project !== PERSONAL_EXPERIENCE_PROJECT) return null;
+  const language = readMetaString(asset.metadata, 'language');
+  const industry = readMetaString(asset.metadata, 'industry');
+  if (!language || !industry) return null;
+  const langOk = TaxonomyIdSchema.safeParse(language);
+  const indOk = TaxonomyIdSchema.safeParse(industry);
+  if (!langOk.success || !indOk.success) return null;
+  return { language: langOk.data, industry: indOk.data };
+}
+
+function assertTaxonomySegment(value: string): string {
+  const parsed = TaxonomyIdSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new KMindError(`Invalid taxonomy path segment: ${value}`, {
+      category: 'CONFIG_ERROR',
+      severity: 'high',
+      retryable: false,
+      suggestion: 'Use lowercase snake/kebab ids (e.g. typescript, general)',
+    });
+  }
+  return parsed.data;
+}
+
+function readMetaString(
+  metadata: Record<string, unknown>,
+  key: string,
+): string | undefined {
+  const raw = metadata[key];
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
+}
+
+async function walkMarkdownFiles(root: string): Promise<string[]> {
+  const out: string[] = [];
+  async function walk(dir: string): Promise<void> {
+    let entries;
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        await walk(full);
+        continue;
+      }
+      if (entry.isFile() && entry.name.endsWith('.md')) {
+        out.push(full);
+      }
+    }
+  }
+  await walk(root);
+  return out.sort();
 }
 
 function parseMarkdown(raw: string): KnowledgeAsset {
@@ -185,11 +290,7 @@ function fromFrontmatter(data: Record<string, unknown>): Omit<KnowledgeAsset, 'b
     },
     tags: (data.tags as string[]) ?? [],
     related: (data.related as string[]) ?? [],
-    links: Array.isArray(data.links)
-      ? (data.links as KnowledgeAsset['links'])
-      : Array.isArray((data.metadata as Record<string, unknown> | undefined)?.links)
-        ? ((data.metadata as Record<string, unknown>).links as KnowledgeAsset['links'])
-        : [],
+    links: (data.links as KnowledgeAsset['links']) ?? [],
     metadata: (data.metadata as Record<string, unknown>) ?? {},
   };
 }

@@ -17,6 +17,10 @@ import { graphNeighborhoodSearch } from './graph.js';
 import { getProblemStatus } from './problem-status.js';
 import type { SearchQuery } from './types.js';
 import { applyReadFreshness } from '../lifecycle/apply-freshness.js';
+import {
+  isPendingMineDraft,
+  omitPendingMineDrafts,
+} from '../experience/auto-review.js';
 import { isCurrentView, isVisibleAt, parseAsOf } from '../lifecycle/freshness.js';
 
 export interface BuildContextPackOptions {
@@ -373,14 +377,15 @@ async function runHybrid(
       return r;
     })
     .sort((a, b) => b.score - a.score);
-  return (
+  return omitPendingMineDrafts(
     await applyReadFreshness(store, fused, {
       asOf: q.asOf,
       includeStale: q.includeStale,
       filterStale: q.filterStale,
       judge: q.judge,
       modelConfidence: q.modelConfidence,
-    })
+    }),
+    q.status,
   ).slice(0, limit);
 }
 
@@ -390,15 +395,23 @@ async function visibleIdSet(
   options: BuildContextPackOptions,
 ): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
-  if (options.includeStale && !options.asOf) return new Set(ids);
-  if (options.filterStale === false && !options.asOf) return new Set(ids);
+  const bypassFreshness =
+    (options.includeStale && !options.asOf) ||
+    (options.filterStale === false && !options.asOf);
   const asOf = options.asOf ? parseAsOf(options.asOf) : undefined;
   const now = new Date();
-  const superseded = await store.listSupersededIds(ids, asOf);
+  const superseded = bypassFreshness
+    ? new Set<string>()
+    : await store.listSupersededIds(ids, asOf);
   const kept = new Set<string>();
   for (const id of ids) {
     const asset = await store.getAsset(id);
     if (!asset) continue;
+    if (isPendingMineDraft(asset)) continue;
+    if (bypassFreshness) {
+      kept.add(id);
+      continue;
+    }
     const visible = asOf
       ? isVisibleAt(asset, asOf, superseded)
       : isCurrentView(asset, now, superseded);

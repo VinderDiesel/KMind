@@ -14,7 +14,14 @@ CLI / MCP Server / UI HTTP → @kmind/core → Vault
 
 1. Explicit `--vault` / MCP `vaultRoot`
 2. Nearest `.kmind-knowledge/config.yaml` walking up from cwd (`kmind init --project`)
-3. Fallback `~/.kmind`
+3. Fallback **personal vault** via `resolvePersonalVaultRoot()` / `defaultPersonalVaultPath()`:
+   - darwin: `~/.kmind`
+   - linux: `$XDG_DATA_HOME/kmind` or `~/.local/share/kmind`
+   - win32: `%LOCALAPPDATA%\kmind`
+   - env: `KMIND_PERSONAL_VAULT` or `KMIND_HOME`
+   - compat: if preferred path empty but legacy `~/.kmind/config.yaml` exists, keep legacy
+
+**Personal experience library** (global, not project vault): language → industry → cards under `knowledge/{language}/{industry}/`; `taxonomy.yaml` (built-in industry `general` + user add); candidates/digest under `audit/`; Git slave sync via `kmind experience sync`. CLI/MCP `experience*` force personal vault. UI: `/api/experience/*` (+ POST review).
 
 Project vault git allowlist: `knowledge/`, `ontology/`, `asset-types/`, `config.yaml`, `FEATURE_TREE.md`, `.gitignore`.  
 Never commit: `raw/`, `index.db`, `audit/`, `diagnostics/`. Sync rides normal `git pull`/`push`; `.githooks` reindex after merge/checkout and stage knowledge on commit. Asset ids: `k-YYYY-MM-DD-NNN-<4hex>` (author suffix from `KMIND_AUTHOR` / hostname).  

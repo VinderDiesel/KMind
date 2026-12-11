@@ -32,6 +32,9 @@ interface RawLine {
   title?: string;
   type?: string;
   project?: string;
+  language?: string;
+  industry?: string;
+  metadata?: Record<string, unknown>;
   anchors?: unknown;
   related?: unknown;
   links?: unknown;
@@ -161,8 +164,23 @@ export class CaptureStage {
       anchorsHint: parseAnchorsHint(meta.anchors),
       relatedHint: parseRelatedHint(meta.related),
       linksHint: parseLinksHint(meta.links),
+      metadataHint: parseMetadataHint(meta),
     };
   }
+}
+
+function parseMetadataHint(meta: RawLine): Record<string, unknown> | undefined {
+  const out: Record<string, unknown> = {};
+  if (meta.metadata && typeof meta.metadata === 'object' && !Array.isArray(meta.metadata)) {
+    Object.assign(out, meta.metadata as Record<string, unknown>);
+  }
+  if (typeof meta.language === 'string' && meta.language.trim()) {
+    out.language = meta.language.trim();
+  }
+  if (typeof meta.industry === 'string' && meta.industry.trim()) {
+    out.industry = meta.industry.trim();
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 function parseLinksHint(raw: unknown): AssetLink[] | undefined {

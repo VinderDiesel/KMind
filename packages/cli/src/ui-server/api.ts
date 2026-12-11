@@ -5,6 +5,17 @@ import {
   buildGlobalGraph,
   filterEgoHealthIssues,
   assessCoverageWithProtocol,
+  loadTaxonomy,
+  listExperienceCandidates,
+  buildExperienceDigest,
+  loadExperienceDigest,
+  approveExperienceCandidate,
+  rejectExperienceCandidate,
+  mergeExperienceCandidate,
+  OntologyRegistry,
+  OntologyEvolver,
+  loadOntology,
+  createAssetTypeRegistry,
   EGO_DEFAULT_DEPTH,
   EGO_DEFAULT_NODE_CAP,
   GLOBAL_DEFAULT_NODE_CAP,
@@ -14,7 +25,11 @@ import {
   type HealthIssue,
   type HealthReport,
 } from '@kmind/core';
-import { KnowledgeTypeIdSchema, type KnowledgeType } from '@kmind/shared';
+import {
+  KnowledgeTypeIdSchema,
+  PERSONAL_EXPERIENCE_PROJECT,
+  type KnowledgeType,
+} from '@kmind/shared';
 
 export interface UiApiContext {
   vault: Vault;
@@ -39,19 +54,78 @@ export function clearUiHealthCache(): void {
 }
 
 /**
- * Dispatch a read-only UI API request. Returns JSON-serializable body or null if 404.
+ * Dispatch UI API request. Mostly read-only; personal experience review allows POST.
  */
 export async function handleUiApi(
   ctx: UiApiContext,
   method: string,
   pathname: string,
   searchParams: URLSearchParams,
+  body: unknown = undefined,
 ): Promise<{ status: number; body: unknown }> {
+  if (method === 'POST' && pathname === '/api/experience/review') {
+    return handleExperienceReviewPost(ctx, body);
+  }
+
   if (method !== 'GET') {
     return { status: 405, body: { error: 'Method not allowed' } };
   }
 
   const engine = createQueryEngine(ctx.vault, ctx.store);
+
+  if (pathname === '/api/experience/taxonomy') {
+    return { status: 200, body: await loadTaxonomy(ctx.vault) };
+  }
+
+  if (pathname === '/api/experience/candidates') {
+    const statusRaw = searchParams.get('status')?.trim();
+    const status =
+      statusRaw === 'open' ||
+      statusRaw === 'approved' ||
+      statusRaw === 'rejected' ||
+      statusRaw === 'merged'
+        ? statusRaw
+        : 'open';
+    const candidates = await listExperienceCandidates(ctx.vault, { status });
+    return { status: 200, body: { count: candidates.length, candidates } };
+  }
+
+  if (pathname === '/api/experience/digest') {
+    const date = searchParams.get('date')?.trim();
+    if (date) {
+      const loaded = await loadExperienceDigest(ctx.vault, date);
+      if (!loaded) return { status: 404, body: { error: 'Digest not found' } };
+      return { status: 200, body: loaded };
+    }
+    const digest = await buildExperienceDigest(ctx.vault, ctx.store);
+    return { status: 200, body: digest };
+  }
+
+  if (pathname === '/api/experience/assets') {
+    const language = searchParams.get('language')?.trim() || undefined;
+    const industry = searchParams.get('industry')?.trim() || undefined;
+    const limit = clampInt(searchParams.get('limit'), 50, 1, 200);
+    const assets = await ctx.store.queryAssets({
+      project: PERSONAL_EXPERIENCE_PROJECT,
+      language,
+      industry,
+      limit,
+    });
+    return {
+      status: 200,
+      body: {
+        results: assets.map((a) => ({
+          id: a.id,
+          title: a.title,
+          type: a.type,
+          language: a.metadata?.language,
+          industry: a.metadata?.industry,
+          status: a.status,
+          timestamp: a.timestamp,
+        })),
+      },
+    };
+  }
 
   if (pathname === '/api/status') {
     return { status: 200, body: await engine.status() };
@@ -250,6 +324,62 @@ export async function handleUiApi(
   }
 
   return { status: 404, body: { error: 'Not found' } };
+}
+
+async function handleExperienceReviewPost(
+  ctx: UiApiContext,
+  body: unknown,
+): Promise<{ status: number; body: unknown }> {
+  const payload =
+    body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+  const action = String(payload.action ?? '').trim();
+  const id = String(payload.id ?? '').trim();
+  if (!action || !id) {
+    return { status: 400, body: { error: 'action and id required' } };
+  }
+
+  const registry = new OntologyRegistry();
+  registry.load(await loadOntology(ctx.vault.ontologyDir));
+  const evolver = new OntologyEvolver(ctx.vault.ontologyDir, registry);
+  const assetTypes = await createAssetTypeRegistry(ctx.vault.assetTypesDir);
+  const deps = { store: ctx.store, registry, evolver, assetTypes };
+
+  try {
+    if (action === 'approve') {
+      return {
+        status: 200,
+        body: await approveExperienceCandidate(ctx.vault, deps, id),
+      };
+    }
+    if (action === 'reject') {
+      return {
+        status: 200,
+        body: {
+          candidate: await rejectExperienceCandidate(
+            ctx.vault,
+            id,
+            payload.notes ? String(payload.notes) : undefined,
+          ),
+        },
+      };
+    }
+    if (action === 'merge') {
+      const prefer = String(payload.preferExistingId ?? '').trim();
+      if (!prefer) {
+        return { status: 400, body: { error: 'preferExistingId required' } };
+      }
+      return {
+        status: 200,
+        body: await mergeExperienceCandidate(ctx.vault, deps, id, prefer),
+      };
+    }
+    return { status: 400, body: { error: `Unknown action: ${action}` } };
+  } catch (err) {
+    return {
+      status: 400,
+      body: { error: err instanceof Error ? err.message : String(err) },
+    };
+  }
 }
 
 async function cachedHealthCheck(ctx: UiApiContext): Promise<HealthReport> {

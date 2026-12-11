@@ -148,7 +148,21 @@ export async function cmdLlmSetupInteractive(
   ctx: AppContext,
   prompter: LlmPrompter = defaultLlmPrompter,
 ): Promise<void> {
-  await runProviderStep(ctx, prompter, { askModel: true });
+  await configureLlmInteractively(ctx, prompter, { askModel: true });
+}
+
+/**
+ * Shared LLM provider (+ optional model) wizard for llm commands and
+ * experience first-run onboarding. Does not exit the process on cancel.
+ */
+export async function configureLlmInteractively(
+  ctx: AppContext,
+  prompter: LlmPrompter = defaultLlmPrompter,
+  options: { askModel?: boolean } = {},
+): Promise<void> {
+  await runProviderStep(ctx, prompter, {
+    askModel: options.askModel !== false,
+  });
 }
 
 async function runProviderStep(
@@ -206,6 +220,7 @@ async function runProviderStep(
   }
 
   // 2) API key env (never the key itself)
+  let expectsApiKey = meta.requiresKey;
   if (meta.requiresKey) {
     const answer = await prompter.text('API Key 所在环境变量名（密钥不会写入配置）', {
       defaultValue:
@@ -219,6 +234,7 @@ async function runProviderStep(
       '该网关需要 API Key 吗？（本地 vLLM / LM Studio 通常不需要）',
       { defaultValue: status.apiKeyPresent },
     );
+    expectsApiKey = needsKey;
     if (needsKey) {
       const answer = await prompter.text('API Key 所在环境变量名', {
         defaultValue: meta.keyEnv,
@@ -255,7 +271,7 @@ async function runProviderStep(
     `[kmind] provider=${result.status.provider} baseUrl=${result.status.baseUrl || '(default)'} ` +
       `apiKeyEnv=${result.status.apiKeyEnv} present=${result.status.apiKeyPresent}`,
   );
-  if (!result.status.apiKeyPresent && meta.requiresKey) {
+  if (!result.status.apiKeyPresent && expectsApiKey) {
     say(
       `[kmind] 下一步：export ${result.status.apiKeyEnv}=<key> 后再跑 kmind llm model / test`,
     );
@@ -263,7 +279,8 @@ async function runProviderStep(
 
   if (options.askModel) {
     const wantModel = await prompter.confirm('现在选择 model？', {
-      defaultValue: true,
+      // Prefer fixing the key first when the gateway expects one.
+      defaultValue: result.status.apiKeyPresent || !expectsApiKey,
     });
     if (wantModel) {
       await runModelStep(ctx, prompter);
@@ -330,7 +347,27 @@ async function runModelStep(
   say('');
   say(`[kmind] model 已保存 → ${result.path}`);
   say(`[kmind] provider=${result.status.provider} model=${result.status.model}`);
-  say('[kmind] 下一步：kmind llm test 验证连通性');
+  if (!result.status.apiKeyPresent && providerExpectsApiKey(result.status.provider)) {
+    say(
+      `[kmind] 下一步：export ${result.status.apiKeyEnv}=<key> → kmind llm test → 再写库`,
+    );
+  } else {
+    say('[kmind] 下一步：kmind llm test 验证连通性');
+  }
+}
+
+/**
+ * Providers that always need an API key in the environment.
+ * openai-compatible is optional at the schema level; callers that asked for a
+ * key should treat missing env as a soft warning separately.
+ */
+export function providerRequiresApiKey(provider: LlmProvider): boolean {
+  return PROVIDERS.find((item) => item.value === provider)?.requiresKey === true;
+}
+
+/** openai / anthropic / azure always; compatible may still need a key in practice. */
+function providerExpectsApiKey(provider: LlmProvider): boolean {
+  return provider !== 'ollama';
 }
 
 /**

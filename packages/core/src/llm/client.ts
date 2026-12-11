@@ -86,16 +86,45 @@ async function chatOnce(
     });
   }
 
-  const text = extractText(config.provider, body);
-  if (!text.trim()) {
-    throw new KMindError('LLM 返回空内容', {
-      category: 'ADAPTER_ERROR',
-      severity: 'medium',
-      retryable: true,
-      suggestion: '降低 maxTokens 限制或换用支持 JSON 输出的模型',
-    });
+  const extracted = extractText(config.provider, body);
+  const text = extracted.text.trim();
+  // Prefer message.content always; reasoning fallback must look like JSON for json chats.
+  if (
+    text &&
+    (extracted.source !== 'reasoning' ||
+      !options.json ||
+      looksLikeJsonPayload(text))
+  ) {
+    return text;
   }
-  return text.trim();
+
+  // Some openai-compatible gateways (DeepSeek flash / 推理模型) return empty
+  // `content` under response_format=json_object. Retry once without it.
+  if (
+    options.json &&
+    config.jsonMode &&
+    !options.skipResponseFormat &&
+    (config.provider === 'openai' ||
+      config.provider === 'openai-compatible' ||
+      config.provider === 'azure-openai')
+  ) {
+    return chatOnce(
+      config,
+      messages,
+      { ...options, skipResponseFormat: true },
+      fetchImpl,
+    );
+  }
+
+  const hint = emptyBodyHint(body);
+  throw new KMindError('LLM 返回空内容', {
+    category: 'ADAPTER_ERROR',
+    severity: 'medium',
+    retryable: true,
+    suggestion:
+      '先 kmind llm test；openai-compatible 可试 kmind llm set --json-mode false；或换模型' +
+      (hint ? `（响应线索：${hint}）` : ''),
+  });
 }
 
 function endpointFor(config: ResolvedLlmConfig): string {
@@ -139,6 +168,9 @@ function headersFor(config: ResolvedLlmConfig): Record<string, string> {
   return headers;
 }
 
+/** Anthropic Messages API requires max_tokens; used only when unset. */
+const ANTHROPIC_FALLBACK_MAX_TOKENS = 16_384;
+
 function bodyFor(
   config: ResolvedLlmConfig,
   messages: LlmMessage[],
@@ -155,7 +187,7 @@ function bodyFor(
     const rest = messages.filter((m) => m.role !== 'system');
     return {
       model: config.model,
-      max_tokens: maxTokens,
+      max_tokens: maxTokens ?? ANTHROPIC_FALLBACK_MAX_TOKENS,
       temperature,
       ...(system ? { system } : {}),
       messages: rest.map((m) => ({ role: m.role, content: m.content })),
@@ -166,10 +198,11 @@ function bodyFor(
     model: config.model,
     messages,
     temperature,
-    max_tokens: maxTokens,
     stream: false,
   };
-  if (options.json) {
+  // Omit max_tokens when unset → provider default (不限制).
+  if (maxTokens !== undefined) body.max_tokens = maxTokens;
+  if (options.json && !options.skipResponseFormat) {
     if (config.provider === 'ollama') body.format = 'json';
     else if (config.jsonMode) body.response_format = { type: 'json_object' };
   }
@@ -192,52 +225,114 @@ function httpErrorSuggestion(
   return '稍后重试；持续失败时检查 baseUrl / model / 配额';
 }
 
-function extractText(provider: LlmProvider, body: unknown): string {
-  if (!body || typeof body !== 'object') return '';
+type ExtractedText = {
+  text: string;
+  source: 'content' | 'reasoning' | 'none';
+};
+
+function extractText(provider: LlmProvider, body: unknown): ExtractedText {
+  if (!body || typeof body !== 'object') {
+    return { text: '', source: 'none' };
+  }
   const obj = body as Record<string, unknown>;
 
   if (provider === 'anthropic') {
-    const content = obj.content;
-    if (Array.isArray(content)) {
-      return content
-        .map((part) => {
-          if (part && typeof part === 'object') {
-            const text = (part as { text?: unknown }).text;
-            return typeof text === 'string' ? text : '';
-          }
-          return '';
-        })
-        .join('');
-    }
-    return '';
+    const text = normalizeContentParts(obj.content);
+    return { text, source: text ? 'content' : 'none' };
   }
 
   if (provider === 'ollama') {
-    const message = obj.message as { content?: unknown } | undefined;
-    if (typeof message?.content === 'string') return message.content;
-    return typeof obj.response === 'string' ? obj.response : '';
+    const message = obj.message as Record<string, unknown> | undefined;
+    const fromMessage = normalizeContentParts(message?.content);
+    if (fromMessage) return { text: fromMessage, source: 'content' };
+    if (typeof obj.response === 'string' && obj.response.trim()) {
+      return { text: obj.response, source: 'content' };
+    }
+    return { text: '', source: 'none' };
   }
 
   const choices = obj.choices;
-  if (!Array.isArray(choices) || choices.length === 0) return '';
-  const first = choices[0] as {
-    text?: unknown;
-    message?: { content?: unknown };
-  };
-  const content = first?.message?.content;
+  if (!Array.isArray(choices) || choices.length === 0) {
+    return { text: '', source: 'none' };
+  }
+  const first = choices[0] as Record<string, unknown> | undefined;
+  if (!first) return { text: '', source: 'none' };
+
+  const message = first.message as Record<string, unknown> | undefined;
+  const fromContent = normalizeContentParts(message?.content);
+  if (fromContent) return { text: fromContent, source: 'content' };
+
+  // DeepSeek / 部分网关：content 为空，正文在 reasoning_content
+  for (const key of ['reasoning_content', 'reasoning'] as const) {
+    const value = message?.[key];
+    if (typeof value === 'string' && value.trim()) {
+      return { text: value, source: 'reasoning' };
+    }
+  }
+
+  if (typeof first.text === 'string' && first.text.trim()) {
+    return { text: first.text, source: 'content' };
+  }
+  return { text: '', source: 'none' };
+}
+
+/** String, multipart array, or single {text} object → plain text. */
+function normalizeContentParts(content: unknown): string {
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) {
     return content
       .map((part) => {
+        if (typeof part === 'string') return part;
         if (part && typeof part === 'object') {
-          const text = (part as { text?: unknown }).text;
-          return typeof text === 'string' ? text : '';
+          const rec = part as { text?: unknown; content?: unknown };
+          if (typeof rec.text === 'string') return rec.text;
+          if (typeof rec.content === 'string') return rec.content;
         }
         return '';
       })
       .join('');
   }
-  return typeof first?.text === 'string' ? first.text : '';
+  if (content && typeof content === 'object') {
+    const text = (content as { text?: unknown }).text;
+    if (typeof text === 'string') return text;
+  }
+  return '';
+}
+
+function looksLikeJsonPayload(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) return true;
+  return /```(?:json)?\s*[\s\S]*?[{[]/.test(trimmed);
+}
+
+/** Compact clue for empty-body errors (no secrets). */
+function emptyBodyHint(body: unknown): string {
+  if (!body || typeof body !== 'object') return 'non-object';
+  const obj = body as Record<string, unknown>;
+  const parts: string[] = [];
+  if (typeof obj.error === 'object' && obj.error) {
+    const msg = (obj.error as { message?: unknown }).message;
+    if (typeof msg === 'string' && msg.trim()) {
+      parts.push(`error=${msg.slice(0, 80)}`);
+    }
+  }
+  const choices = obj.choices;
+  if (Array.isArray(choices) && choices[0] && typeof choices[0] === 'object') {
+    const first = choices[0] as Record<string, unknown>;
+    if (typeof first.finish_reason === 'string') {
+      parts.push(`finish_reason=${first.finish_reason}`);
+    }
+    const message = first.message as Record<string, unknown> | undefined;
+    if (message) {
+      const keys = Object.keys(message).filter(
+        (k) => message[k] != null && message[k] !== '',
+      );
+      if (keys.length) parts.push(`message_keys=${keys.slice(0, 6).join(',')}`);
+    }
+  } else {
+    parts.push(`keys=${Object.keys(obj).slice(0, 8).join(',')}`);
+  }
+  return parts.join(' ');
 }
 
 async function safeText(response: Response): Promise<string> {

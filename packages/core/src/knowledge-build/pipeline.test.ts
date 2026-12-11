@@ -162,10 +162,56 @@ describe('runKnowledgeBuild', () => {
     const hub = assets.find((asset) => asset.title === 'demo 项目知识总览');
     expect(hub?.related).toHaveLength(2);
 
+    // Without bootstrap.autoReview defined, captured cards stay draft + stamped.
+    const details = assets.filter((a) => a.title !== 'demo 项目知识总览');
+    for (const asset of details) {
+      expect(asset.status).toBe('draft');
+      expect(asset.metadata?.autoSource).toBe('bootstrap');
+      expect(asset.metadata?.bootstrapTaskId).toBe('dig-src');
+      expect(
+        (asset.metadata?.autoReview as { passed?: boolean } | undefined)?.passed,
+      ).toBe(false);
+    }
+
     const progress = await loadBootstrapProgress(vault, 'demo');
     expect(progress?.tasks.some((t) => t.id === 'dig-src' && t.status === 'done')).toBe(
       true,
     );
+  });
+
+  it('given defined bootstrap autoReview when build then promotes searchable cards', async () => {
+    const config = await vault.getConfig();
+    config.bootstrap = {
+      ...config.bootstrap,
+      autoReview: {
+        ...config.bootstrap.autoReview,
+        enabled: true,
+        definedAt: '2026-12-11T00:00:00.000Z',
+        rubric: '只收有锚点的模块设计',
+        minConfidence: 0.7,
+        requireQualityGate: false,
+        allowRuleFallback: false,
+        llmReview: false,
+        promoteTo: 'reviewed',
+      },
+    };
+    await vault.saveConfig(config);
+
+    const report = await runKnowledgeBuild(deps, {
+      project: 'demo',
+      repoRoot: dir,
+      plan: plan(),
+      llm: fakeLlm({ cards: [card('入口模块证据收集')] }),
+      llmConfig: { maxInputChars: 24_000 },
+    });
+
+    expect(report.stats.cardsCaptured).toBe(1);
+    const asset = await store.getAsset(report.assetIds[0]!);
+    expect(asset?.status).toBe('reviewed');
+    expect(asset?.metadata?.bootstrapTaskId).toBe('dig-src');
+    expect(
+      (asset?.metadata?.autoReview as { passed?: boolean } | undefined)?.passed,
+    ).toBe(true);
   });
 
   it('given dry run when build then captures nothing and writes no markdown', async () => {

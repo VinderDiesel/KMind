@@ -88,7 +88,12 @@ export async function persistLlmSettings(
     next.temperature = parseNumber(options.temperature, '--temperature', 0, 2);
   }
   if (options.maxTokens !== undefined) {
-    next.maxTokens = parseInteger(options.maxTokens, '--max-tokens', 1, 32_768);
+    const raw = options.maxTokens.trim().toLowerCase();
+    if (raw === '' || raw === '0' || raw === 'none' || raw === 'unlimited') {
+      delete next.maxTokens;
+    } else {
+      next.maxTokens = parseInteger(options.maxTokens, '--max-tokens', 1, 32_768);
+    }
   }
   if (options.timeoutMs !== undefined) {
     next.timeoutMs = parseInteger(

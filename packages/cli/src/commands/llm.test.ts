@@ -83,6 +83,15 @@ describe('llm commands', () => {
     expect(raw).not.toContain('sk-');
   });
 
+  it('given max-tokens 0 when set then clears the limit', async () => {
+    await captureOutput(() =>
+      cmdLlmSet(ctx, { provider: 'openai', model: 'gpt-4o-mini', maxTokens: '1024' }),
+    );
+    await captureOutput(() => cmdLlmSet(ctx, { maxTokens: '0' }));
+    const config = await ctx.vault.getConfig();
+    expect(config.llm.maxTokens).toBeUndefined();
+  });
+
   it('given invalid temperature when set then throws CONFIG_ERROR', async () => {
     await expect(
       captureOutput(() => cmdLlmSet(ctx, { temperature: '9' })),

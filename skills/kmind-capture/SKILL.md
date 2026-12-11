@@ -52,6 +52,8 @@ description: >-
 
 **禁止：** 说不清就用 `architecture_design`；系统整理时只产出一堆架构明细而无其它类型（coverage 会报 `type_mono`）。
 
+**答用户时（召回也用满九类）：** 需求评估 / 功能问答 / 案例分析 / 架构设计不要只搜架构总览；场景→type 组合见 Skill `kmind-code-bridge` 与 `AGENTS.md` §3。案例分析沿 `problem`→`problem_solution`→`outcome` 说清链路。
+
 ## 意图分流（必做）
 
 | 用户说法 | 走哪条 | 禁止 |
@@ -68,9 +70,9 @@ description: >-
 
 对齐 **ADR-004**（确定性工程 × Agent）：系统先出盘点清单，Agent 再按组深挖；**禁止**跳过 bootstrap 直接写总览。
 
-1. **盘点（bootstrap）**：先一键 `kmind bootstrap run --project <p> --repo .`（幂等：补 vault 文件 → reindex → 题单写入 FEATURE_TREE → coverage 摘要；**不写正文**），或 `kmind_bootstrap_preview` / `kmind bootstrap preview` 只读预览。**bootstrap ≠ complete**。  
-2. **深挖（delegate）**：无 group 时看 `recommendedNext`；对每组调用 `kmind_bootstrap_delegate`（或 `kmind bootstrap delegate --group <label>`）拿 DigPacket；按 packet.tasks 用 `codegraph_explore` / Read 深挖；`done` 可跳过。遵循 packet.acceptance（禁止提前宣称 complete）。
-3. **入库**：`kmind_asset_types` + `kmind_capture_suggest` → 确认 → `kmind_capture` **回灌 `bootstrapTask=<DigTask id>`**（成功回执含 `bootstrapMarked`）或事后 `kmind_bootstrap_mark`；有证据才写 pitfall/tool/problem；**禁止**自动灌正文。
+1. **初始化（推荐向导）**：TTY 下 `kmind bootstrap wizard`（project → LLM → `bootstrap.autoReview` → 可选写入）。跳过 autoReview 则 LLM 卡保持 draft 且默认搜不到；CI 用 `kmind bootstrap run --project <p> --repo . --write`。只盘点不写正文时用 `bootstrap run`（无 `--write`）或 `kmind_bootstrap_preview`。**bootstrap ≠ complete**。  
+2. **深挖（delegate，可选）**：无 group 时看 `recommendedNext`；对每组调用 `kmind_bootstrap_delegate`（或 `kmind bootstrap delegate --group <label>`）拿 DigPacket；按 packet.tasks 用 `codegraph_explore` / Read 深挖；`done` 可跳过。遵循 packet.acceptance（禁止提前宣称 complete）。
+3. **入库**：向导/`--write` 已走质量闸门 + autoReview；人工补卡仍走 `kmind_asset_types` + `kmind_capture_suggest` → `kmind_capture`（可回灌 `bootstrapTask`）。未定义 autoReview 时自动写卡不得当默认可检索知识。
 4. **成图 + 验收**：薄总览 related 子卡；组末 / 主题末 `kmind_coverage`。`kmind_evolution_queue` 的 bootstrap 项含 `digTaskId` / `groupLabel`，按 `nextAction` 跳转。
 
 **收工验收（硬）：**

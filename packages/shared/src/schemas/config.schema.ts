@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { AutoReviewPolicySchema } from './auto-review.schema.js';
 import { LlmConfigSchema } from './llm.schema.js';
+import { SyncConflictPolicyEnum } from './experience.schema.js';
 
 export const KMindConfigSchema = z.object({
   version: z.string(),
@@ -167,6 +169,81 @@ export const KMindConfigSchema = z.object({
           /** Empty model disables LLM calls even when flags are true. */
           model: z.string().default(''),
           timeoutMs: z.number().int().min(500).max(120_000).default(15_000),
+        })
+        .default({}),
+      /**
+       * Automated review for bootstrap LLM writes (`bootstrap wizard` / `run --write`).
+       * Skip defining → cards stay draft and stay out of default search.
+       */
+      autoReview: AutoReviewPolicySchema,
+    })
+    .default({}),
+  /**
+   * Personal experience library (global per machine; language → industry → cards).
+   * Lives in the personal vault root (not project `.kmind-knowledge/`).
+   */
+  experience: z
+    .object({
+      enabled: z.boolean().default(true),
+      /**
+       * ISO time when interactive first-run setup finished (or was skipped).
+       * Used so `experience init` / `sync init` only offer the wizard once.
+       */
+      setupCompletedAt: z.string().datetime().optional(),
+      digest: z
+        .object({
+          /** Cron for daily experience digest when schedule daemon runs. */
+          schedule: z.string().default('0 9 * * *'),
+        })
+        .default({}),
+      /**
+       * Mine personal experience from registered local git repos
+       * (commit history + uncommitted diffs → draft cards).
+       */
+      mine: z
+        .object({
+          enabled: z.boolean().default(true),
+          /** Absolute paths of local project git roots to mine. */
+          repos: z.array(z.string().min(1)).default([]),
+          /** First-run lookback window in days (incremental after cursor). */
+          lookbackDays: z.number().int().min(1).max(365).default(30),
+          /** Max commits processed per repo per run. */
+          maxCommitsPerRun: z.number().int().min(1).max(500).default(50),
+          /** Prefer local LLM drafts; fall back to rule cards when unavailable. */
+          llmPreferred: z.boolean().default(true),
+          /** Cron when schedule daemon should mine (default: every 6h). */
+          schedule: z.string().default('0 */6 * * *'),
+          /** Min confidence to write a draft card. */
+          minConfidence: z.number().min(0).max(1).default(0.55),
+        })
+        .default({}),
+      /**
+       * Automated review that may promote mined cards to searchable knowledge.
+       * `enabled` stays false until the init wizard explicitly defines this job.
+       * Skipping the wizard step must not auto-promote.
+       */
+      autoReview: AutoReviewPolicySchema,
+      sync: z
+        .object({
+          enabled: z.boolean().default(false),
+          remote: z.string().max(2000).optional(),
+          branch: z.string().default('main'),
+          conflictPolicy: SyncConflictPolicyEnum.default('skip'),
+          /** When true, push after successful review approve (still no silent push by default). */
+          autoPushOnReview: z.boolean().default(false),
+          /**
+           * When true, after daily digest batch-confirm, push personal experience git.
+           * Draft cards are never pushed until confirmed/published.
+           */
+          pushAfterDigestConfirm: z.boolean().default(true),
+          retry: z
+            .object({
+              maxAttempts: z.number().int().min(1).max(20).default(5),
+              backoffMs: z
+                .array(z.number().int().positive())
+                .default([5_000, 15_000, 60_000, 300_000, 900_000]),
+            })
+            .default({}),
         })
         .default({}),
     })

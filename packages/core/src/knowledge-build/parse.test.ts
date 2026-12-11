@@ -96,6 +96,24 @@ describe('parseGeneratedCards', () => {
     expect(result.errors[0]).toContain('JSON');
   });
 
+  it('given truncated JSON object when parse then hints maxTokens', () => {
+    const truncated =
+      '{"cards":[{"title":"x","type":"architecture_design","content":"## 实现方式\\n未闭合';
+    const result = parseGeneratedCards(truncated, EVIDENCE);
+    expect(result.cards).toEqual([]);
+    expect(result.errors[0]).toMatch(/截断|maxTokens/);
+  });
+
+  it('given prose then balanced JSON when parse then extracts object', () => {
+    const body = JSON.stringify({ cards: [rawCard()] });
+    const result = parseGeneratedCards(
+      `说明如下：\n${body}\n以上是结果`,
+      EVIDENCE,
+    );
+    expect(result.cards).toHaveLength(1);
+    expect(result.errors).toEqual([]);
+  });
+
   it('given schema-invalid card when parse then reports validation error', () => {
     const result = parseGeneratedCards(
       JSON.stringify({ cards: [rawCard({ content: 'too short' })] }),

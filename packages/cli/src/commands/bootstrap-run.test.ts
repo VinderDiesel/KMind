@@ -16,8 +16,13 @@ import {
   OntologyRegistry,
   SqliteStore,
 } from '@kmind/core';
+import type { KnowledgeBuildReport } from '@kmind/core';
 import type { AppContext } from '../context.js';
-import { cmdBootstrapRun } from './bootstrap.js';
+import {
+  buildBootstrapRunNote,
+  cmdBootstrapRun,
+  resolveWriteOutcome,
+} from './bootstrap.js';
 
 interface RunPayload {
   ok: boolean;
@@ -27,6 +32,8 @@ interface RunPayload {
   tree: { path: string; action: string; rowsWritten: number } | null;
   coverage: { claimCompleteAllowed: boolean };
   nextCommands: Array<{ group: string; command: string; todo: number }>;
+  note: string;
+  writeOutcome: string;
 }
 
 describe('cmdBootstrapRun', () => {
@@ -150,5 +157,112 @@ describe('cmdBootstrapRun', () => {
         minConfidence: 2,
       }),
     ).rejects.toThrow(/--min-confidence/);
+  });
+
+  it('given plan-only when run then writeOutcome is plan-only', async () => {
+    const payload = await run();
+    expect(payload.writeOutcome).toBe('plan-only');
+    expect(payload.note).toContain('ADR-004');
+    expect(payload.note).not.toMatch(/已逐张通过|写库完成/);
+  });
+});
+
+function fakeBuild(
+  overrides: Partial<KnowledgeBuildReport['stats']> & {
+    error?: string;
+    dryRunCards?: number;
+  } = {},
+): KnowledgeBuildReport {
+  const {
+    error,
+    dryRunCards = 0,
+    tasksFailed = error ? 1 : 0,
+    cardsCaptured = 0,
+    ...stats
+  } = overrides;
+  const tasks: KnowledgeBuildReport['tasks'] = [];
+  if (error) {
+    tasks.push({
+      taskId: 'dig-a',
+      groupLabel: 'a',
+      paths: ['a'],
+      status: 'failed',
+      cards: [],
+      error,
+    });
+  } else if (dryRunCards > 0) {
+    tasks.push({
+      taskId: 'dig-a',
+      groupLabel: 'a',
+      paths: ['a'],
+      status: 'dry_run',
+      cards: Array.from({ length: dryRunCards }, (_, i) => ({
+        title: `card-${i}`,
+        type: 'architecture_design',
+        confidence: 0.8,
+        status: 'dry_run' as const,
+      })),
+    });
+  }
+  return {
+    project: 'demo',
+    repoRoot: '/tmp',
+    provider: 'openai-compatible',
+    model: 'x',
+    dryRun: dryRunCards > 0,
+    tasks,
+    stats: {
+      tasksConsidered: 1,
+      tasksCaptured: cardsCaptured > 0 ? 1 : 0,
+      tasksSkipped: 0,
+      tasksFailed,
+      cardsCaptured,
+      cardsRejected: 0,
+      ...stats,
+    },
+    hub: null,
+    assetIds: [],
+    durationMs: 1,
+  };
+}
+
+describe('buildBootstrapRunNote / resolveWriteOutcome', () => {
+  it('given cards captured when note then uses success wording', () => {
+    const build = fakeBuild({ cardsCaptured: 2, tasksFailed: 0 });
+    expect(resolveWriteOutcome(true, false, build)).toBe('written');
+    const note = buildBootstrapRunNote(true, false, build);
+    expect(note).toContain('质量闸门');
+    expect(note).toContain('coverage');
+    expect(note).not.toContain('未写入任何卡片');
+  });
+
+  it('given all llm failures when note then does not claim write success', () => {
+    const build = fakeBuild({
+      error: 'llm_failed: LLM 返回空内容',
+      cardsCaptured: 0,
+      tasksFailed: 4,
+    });
+    expect(resolveWriteOutcome(true, false, build)).toBe('empty');
+    const note = buildBootstrapRunNote(true, false, build);
+    expect(note).toContain('未写入任何卡片');
+    expect(note).toContain('LLM 返回空内容');
+    expect(note).toMatch(/json-mode false|llm test/);
+    expect(note).not.toMatch(/已逐张通过|写库完成|已进入默认检索/);
+  });
+
+  it('given dry-run with no cards when note then says 演练失败提示', () => {
+    const build = fakeBuild({ cardsCaptured: 0, tasksFailed: 0 });
+    expect(resolveWriteOutcome(true, true, build)).toBe('skipped');
+    expect(buildBootstrapRunNote(true, true, build)).toContain(
+      '演练未产生可写卡片',
+    );
+  });
+
+  it('given dry-run with passed cards when note then says 演练成功', () => {
+    const build = fakeBuild({ dryRunCards: 1, cardsCaptured: 0 });
+    expect(resolveWriteOutcome(true, true, build)).toBe('skipped');
+    const note = buildBootstrapRunNote(true, true, build);
+    expect(note).toContain('已过质量闸门演练');
+    expect(note).not.toContain('演练未产生可写卡片');
   });
 });

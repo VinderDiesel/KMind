@@ -16,7 +16,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'kmind_search',
     description:
-      'Hybrid search over the local KMind knowledge base. Pass an asset id (k-YYYY-MM-DD-NNN or k-YYYY-MM-DD-NNN-<4hex>) for exact lookup. Prefer project filter for curated recalls. Limit: local vault only.',
+      'Hybrid search over the local KMind knowledge base. Default results hide deprecated, expired, and superseded cards; pass includeStale or asOf to see them. Pass an asset id (k-YYYY-MM-DD-NNN or k-YYYY-MM-DD-NNN-<4hex>) for exact lookup, which still returns a stale card. Prefer project filter for curated recalls. Limit: local vault only.',
     effect: 'read',
     inputSchema: {
       type: 'object',
@@ -531,6 +531,152 @@ export const MCP_TOOLS: McpToolDef[] = [
         },
       },
       required: ['input'],
+    },
+  },
+  {
+    name: 'kmind_experience_taxonomy',
+    description:
+      'Personal experience taxonomy (language → industry). action=list|add-language|add-industry. Built-in industry `general`; users may add more.',
+    effect: 'write',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['list', 'add-language', 'add-industry'],
+        },
+        language: { type: 'string' },
+        industry: { type: 'string' },
+        label: { type: 'string' },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'kmind_experience_candidate',
+    description:
+      'Stage or list personal experience candidates (audit only; never auto-writes knowledge).',
+    effect: 'write',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['create', 'list'] },
+        content: { type: 'string' },
+        title: { type: 'string' },
+        type: { type: 'string' },
+        language: { type: 'string' },
+        industry: { type: 'string', default: 'general' },
+        status: {
+          type: 'string',
+          enum: ['open', 'approved', 'rejected', 'merged'],
+        },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'kmind_experience_review',
+    description:
+      'Approve/reject/merge personal experience candidates, or deprecate an asset. Writes knowledge only on approve/merge.',
+    effect: 'write',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: [
+            'approve',
+            'reject',
+            'merge',
+            'delete-candidate',
+            'delete-asset',
+          ],
+        },
+        id: { type: 'string' },
+        preferExistingId: { type: 'string' },
+        notes: { type: 'string' },
+      },
+      required: ['action', 'id'],
+    },
+  },
+  {
+    name: 'kmind_experience_digest',
+    description:
+      'Build the daily personal experience digest (review entrypoint).',
+    effect: 'read',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        date: { type: 'string', description: 'YYYY-MM-DD UTC' },
+      },
+    },
+  },
+  {
+    name: 'kmind_experience_sync',
+    description:
+      'Personal experience Git slave sync: status|push|pull|retry|history. init requires remote.',
+    effect: 'sensitive',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['status', 'init', 'push', 'pull', 'retry', 'history'],
+        },
+        remote: { type: 'string' },
+        branch: { type: 'string' },
+        limit: { type: 'number' },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'kmind_experience_capture',
+    description:
+      'Capture directly into the personal experience tree (project=personal, language/industry required). Prefer candidate→review for low-confidence items.',
+    effect: 'write',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        content: { type: 'string' },
+        title: { type: 'string' },
+        type: { type: 'string' },
+        language: { type: 'string' },
+        industry: { type: 'string', default: 'general' },
+      },
+      required: ['content', 'language'],
+    },
+  },
+  {
+    name: 'kmind_experience_mine',
+    description:
+      'Mine personal experience from registered local git repos (commit history + uncommitted diffs → draft cards). action=register|unregister|list|run.',
+    effect: 'write',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['register', 'unregister', 'list', 'run'],
+        },
+        repo: { type: 'string', description: 'Local git root for register/unregister' },
+        dryRun: { type: 'boolean' },
+        includeWorkingTree: { type: 'boolean', default: true },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'kmind_experience_confirm_drafts',
+    description:
+      'Publish draft personal experience cards (from mine) to reviewed, then optionally push git remote.',
+    effect: 'write',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        date: { type: 'string', description: 'YYYY-MM-DD UTC filter' },
+        push: { type: 'boolean' },
+      },
     },
   },
 ];

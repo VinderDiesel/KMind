@@ -1,4 +1,5 @@
 import type { SqliteStore } from '../storage/sqlite-store.js';
+import { omitPendingMineDrafts } from '../experience/auto-review.js';
 import type { SearchQuery, SearchResult } from './types.js';
 
 /**
@@ -17,10 +18,11 @@ export async function fulltextSearch(
     limit: q.limit ?? 10,
     minConfidence: q.minConfidence,
   });
-  return assets.map((asset, i) => ({
+  const results: SearchResult[] = assets.map((asset, i) => ({
     asset,
     score: 1 / (i + 1),
-    matchedBy: ['fulltext'] as const,
+    matchedBy: ['fulltext'],
     highlights: [asset.title],
   }));
+  return omitPendingMineDrafts(results, q.status);
 }

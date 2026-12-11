@@ -148,7 +148,11 @@ export function resolveLlmConfig(
     jsonMode: overrides.jsonMode ?? configured.jsonMode ?? true,
     temperature:
       overrides.temperature ?? configured.temperature ?? 0.2,
-    maxTokens: overrides.maxTokens ?? configured.maxTokens ?? 2048,
+    ...(overrides.maxTokens !== undefined || configured.maxTokens !== undefined
+      ? {
+          maxTokens: overrides.maxTokens ?? configured.maxTokens,
+        }
+      : {}),
     timeoutMs:
       overrides.timeoutMs ??
       (useLegacy && legacy?.timeoutMs ? legacy.timeoutMs : configured.timeoutMs) ??

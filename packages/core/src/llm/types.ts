@@ -11,6 +11,11 @@ export interface LlmChatOptions {
   timeoutMs?: number;
   /** Ask providers with native JSON mode to constrain output. */
   json?: boolean;
+  /**
+   * Skip `response_format: json_object` even when `json: true`.
+   * Used as a one-shot fallback when the gateway returns empty content.
+   */
+  skipResponseFormat?: boolean;
 }
 
 /**
@@ -31,7 +36,8 @@ export interface ResolvedLlmConfig {
   /** Send `response_format: json_object` to OpenAI-format endpoints. */
   jsonMode: boolean;
   temperature: number;
-  maxTokens: number;
+  /** Undefined = do not send max_tokens (provider default / unlimited). */
+  maxTokens?: number;
   timeoutMs: number;
   maxInputChars: number;
   source: 'config' | 'legacy-bootstrap';

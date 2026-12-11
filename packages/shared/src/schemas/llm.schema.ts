@@ -44,7 +44,11 @@ export const LlmConfigSchema = z.object({
    */
   jsonMode: z.boolean().default(true),
   temperature: z.number().min(0).max(2).default(0.2),
-  maxTokens: z.number().int().min(1).max(32_768).default(2048),
+  /**
+   * Optional output cap. Omit / unset = provider default (不限制).
+   * Anthropic Messages API still requires a value; client supplies a high fallback.
+   */
+  maxTokens: z.number().int().min(1).max(32_768).optional(),
   timeoutMs: z.number().int().min(1000).max(600_000).default(120_000),
   /** Evidence budget per module (files are truncated to fit). */
   maxInputChars: z.number().int().min(2000).max(200_000).default(24_000),

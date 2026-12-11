@@ -10,6 +10,16 @@ Unify Claude Code, Cursor, Qoder, Codex & Kiro sessions into a queryable knowled
 [![MCP](https://img.shields.io/badge/MCP-Compatible-purple)](https://modelcontextprotocol.io)
 [![GitHub Stars](https://img.shields.io/github/stars/VinderDiesel/KMind?style=social)](https://github.com/VinderDiesel/KMind)
 
+### Agent 一句话接入（Cursor / Kiro / Claude Code…）
+
+把下面整段复制给你当前的 AI Agent，人只需在结束后 **Reload Window / 重启 Agent** 一次：
+
+```text
+请在当前仓库根目录把 KMind 装好并接入本 IDE：若本机没有 `kmind` 命令，先 clone https://github.com/VinderDiesel/KMind.git，在该仓执行 `pnpm install && pnpm build`，确保 `~/.local/bin` 在 PATH；然后回到我当前业务仓根目录执行 `kmind setup --adapter <本IDE：cursor|kiro|claude-code|codex|qoder>`（可重复多个 `--adapter`），再 `kmind status` 确认 vault 指向 `.kmind-knowledge/` 且 MCP 已钉死；不要手动改 mcp.json；最后告诉我需要 Reload Window。之后写代码前先 `kmind_pack`/`kmind_search`，定案后 `kmind_capture_suggest`→`kmind_capture`，遵守仓库 AGENTS.md。
+```
+
+示例（Cursor）：把 `<本IDE：…>` 换成 `cursor`。Kiro 用 `kiro`。已装过 CLI 时可从 `kmind setup …` 起跑。
+
 ---
 
 ## 目录
@@ -48,7 +58,7 @@ Unify Claude Code, Cursor, Qoder, Codex & Kiro sessions into a queryable knowled
 
 **KMind**：本地优先、多终端统一、AI 原生的知识复利系统。  
 智能飞轮：**聪明写入 → 结构化召回 → 可度量进化**（见 [ADR-002](docs/adr/002-intelligence-flywheel.md)）。  
-首次整理靠确定性 Bootstrap × Agent 深挖，**禁止自动灌知识正文**；是否完整只认 `kmind_coverage`（见 [ADR-004](docs/adr/004-knowledge-bootstrap-hybrid.md)）。
+首次整理推荐 `kmind bootstrap wizard`（LLM 写卡 + 可选 autoReview 升知识）；是否完整只认 `kmind_coverage`（见 [ADR-004](docs/adr/004-knowledge-bootstrap-hybrid.md)）。
 
 ---
 
@@ -59,7 +69,7 @@ Unify Claude Code, Cursor, Qoder, Codex & Kiro sessions into a queryable knowled
 | **多终端插件式接入** | Adapter 接入 Claude Code、Cursor、Qoder、Codex、Kiro；新增终端通常少于 200 行 |
 | **MCP + Skills 原生** | `kmind setup` 一键写入 MCP + Skills；`kmind-capture` / `kmind-code-bridge` |
 | **团队项目 Vault** | `kmind setup`（git 仓内）→ `.kmind-knowledge/`；知识随 git 流动；hooks 自动 reindex |
-| **Bootstrap 知识初始化** | 确定性扫仓 → DigGroup/DigTask → DigPacket 委托深挖；进度可 resume；**不**自动 capture |
+| **Bootstrap 知识初始化** | `bootstrap wizard` 一键向导；LLM 写卡 + autoReview 升知识（跳过则草稿默认搜不到）；coverage 验收 |
 | **九类知识资产** | problem / outcome / problem_solution / best_practice / architecture_design / tool_usage / pitfall / code_snippet / process_spec |
 | **知识图谱 + 本体** | 实体 / 概念 / 关系；本体 Schema 可扩展；双图边界见 [ADR-003](docs/adr/003-dual-graph-boundary.md) |
 | **混合检索 + Context Pack** | 全文 + 结构化 + 图谱 + 向量；`kmind_pack` 主卡+邻域+锚点 |
@@ -199,114 +209,83 @@ git commit -m "chore: add team KMind project vault"
 
 ## 知识初始化 Bootstrap
 
-面向「整理某系统 / 全项目首次盘点」。工程负责清单；默认不写正文，Agent 深挖；**Bootstrap / DigPacket ≠ complete**。
+面向「整理某系统 / 全项目首次盘点」。**推荐一条命令走完向导**；写入走与个人经验库相同的 autoReview：定义了才升为可检索知识，跳过则只留草稿且默认搜不到。**Bootstrap / DigPacket ≠ complete**，验收只认 `kmind coverage`。
 
-```text
-默认：preview → apply-tree（可选）→ 按组 delegate → dig + capture → mark → coverage
-CLI 一体化（ADR-005）：llm set → llm test → bootstrap run --write → coverage
-```
-
-### 1. 配置 provider / model（ADR-005）
+### 推荐：向导一键初始化
 
 ```bash
-# 写入 vault config.yaml（只存 apiKeyEnv 变量名，密钥永不落盘）
+# 项目 vault（若尚未创建）
+kmind init --project
+
+# 交互向导：project → LLM → 自动 review → 可选写入 / 演练 / 只出计划
+kmind bootstrap wizard
+# 或预填：
+kmind bootstrap wizard --project my-app --repo .
+```
+
+向导步骤：
+
+1. **项目名 / 仓库路径** — 禁止 `global`
+2. **LLM**（可跳过）— provider / API Key 环境变量名 / model；密钥不落盘
+3. **自动 review**（可跳过）— 写入 `bootstrap.autoReview`；跳过则 `--write` 产出的卡保持 `draft`，默认检索会过滤
+4. **写入模式** — 正式写库 / 演练 dry-run / 只出 Dig 计划 / 稍后再跑
+
+通过 autoReview 的卡升为 `reviewed`（可检索）；未通过或未定义 review 的卡带 `bootstrapTaskId`，与个人 mine 草稿一样不进默认 search/pack。
+
+### CI / 脚本：非交互写入
+
+```bash
+# 演练：LLM 扫描 + 质量闸门，不写盘
+kmind bootstrap run --project my-app --repo . --dry-run --max-tasks 3
+
+# 正式写入（需事先配置 llm + 可选 bootstrap.autoReview）
+kmind bootstrap run --project my-app --repo . --write
+kmind bootstrap run --project my-app --repo . --write --group packages/core --max-tasks 5
+kmind bootstrap run --project my-app --repo . --write --provider openai --model gpt-4o-mini
+kmind bootstrap run --project my-app --repo . --write \
+  --provider openai-compatible --base-url https://gateway/v1 --model deepseek-chat
+
+kmind coverage --project my-app
+```
+
+写入规则：LLM 卡片先过 Zod 与锚点限定，再走与 `kmind capture` **同一质量闸门**；失败时做一次 repair，仍失败则跳过。低置信卡（默认 `<0.55`）不写入。随后按 `bootstrap.autoReview` 决定是否升知识。收尾生成确定性总览 hub。
+
+### LLM 配置（也可在向导内完成）
+
+```bash
 kmind llm set --provider openai --model gpt-4o-mini
-kmind llm set --provider anthropic --model claude-sonnet-4-5 --api-key-env ANTHROPIC_API_KEY
-kmind llm set --provider ollama --model qwen2.5-coder:14b
-kmind llm set --provider azure-openai \
-  --base-url https://<resource>.openai.azure.com --azure-deployment gpt-4o --model gpt-4o
-
-# 自定义 OpenAI 格式网关（DeepSeek / Qwen / vLLM / LiteLLM / OneAPI / LM Studio …）
-kmind llm set --provider openai-compatible \
-  --base-url https://gateway.example.com/v1 --model deepseek-chat --api-key-env GATEWAY_KEY
-# 本地免鉴权网关：不设 key 也能用；base-url 也可直接写完整 …/chat/completions
-kmind llm set --provider openai-compatible --base-url http://127.0.0.1:8000/v1 --model qwen2.5-72b
-
-# 交互式配置（同 `ocr config provider/model`）：↑/↓ 选择，Enter 确认，Esc 取消
-kmind llm provider   # provider → base URL → key 环境变量名 → json 模式 → 是否接着选 model
-kmind llm model      # 拉取端点模型列表，失败自动回退为手输
-kmind llm set        # 无参数 + TTY 时等价于 llm provider 引导流程
-
-# 查看生效配置（含 key 环境变量是否存在）与连通性探活
-export OPENAI_API_KEY=sk-...        # 或 KMIND_LLM_API_KEY / ANTHROPIC_API_KEY / AZURE_OPENAI_API_KEY
-kmind llm status
-kmind llm test
-
-# 一次性覆盖，不落盘
-kmind llm status --provider openai --model gpt-4o
-kmind llm test --provider openai-compatible --base-url https://gateway/v1 --model deepseek-chat
+kmind llm provider          # TTY 交互
+export OPENAI_API_KEY=sk-...
+kmind llm status && kmind llm test
 ```
 
 | 配置键 | 说明 |
 |:---|:---|
-| `llm.provider` | `ollama` / `openai`（OpenAI 官方）/ `openai-compatible`（自定义 OpenAI 格式网关：DeepSeek/Qwen/vLLM/LiteLLM/LM Studio…）/ `anthropic` / `azure-openai` |
-| `llm.model` | 空 = 未配置，`bootstrap run --write` 会直接报错 |
-| `llm.baseUrl` | 空则用 provider 默认；**`openai-compatible` 与 `azure-openai` 必填**，支持 `<base>/v1` 或完整 `…/chat/completions` |
-| `llm.apiKeyEnv` | 密钥环境变量名（默认 `KMIND_LLM_API_KEY`）；**不存密钥**；`ollama` / `openai-compatible` 可免 key |
-| `llm.jsonMode` | 是否发送 `response_format: json_object`（默认 `true`）；网关不支持时 `--json-mode false` |
-| `llm.maxInputChars` | 每个 DigTask 的证据字符预算（默认 24000） |
+| `llm.provider` | `ollama` / `openai` / `openai-compatible` / `anthropic` / `azure-openai` |
+| `llm.model` | 空 = 未配置，`--write` 会直接报错 |
+| `llm.baseUrl` | `openai-compatible` 与 `azure-openai` 必填 |
+| `llm.apiKeyEnv` | 密钥环境变量名；**不存密钥** |
+| `bootstrap.autoReview` | 与 `experience.autoReview` 同构；向导定义后才启用自动升知识 |
 
-交互式向导仅在 TTY 下可用；非 TTY 或 `--json` 会直接报错并提示改用 `kmind llm set --provider/--model`。
-
-### 2. 一键扫描并写入知识库
+### 人工 / Agent 深挖（可选）
 
 ```bash
-# 演练：LLM 扫描 + 质量闸门，不写盘不 mark
-kmind bootstrap run --project my-app --repo . --dry-run --max-tasks 3
-
-# 正式写入：DigPlan → 证据扫描 → LLM 写卡 → 质量闸门 → 入库 → 总览 → coverage
-kmind bootstrap run --project my-app --repo . --write
-
-# 分批 / 单组 / 参数调优
-kmind bootstrap run --project my-app --repo . --write --group packages/core --max-tasks 5
-kmind bootstrap run --project my-app --repo . --write --max-cards 2 --min-confidence 0.6
-kmind bootstrap run --project my-app --repo . --write --provider openai --model gpt-4o-mini
-kmind bootstrap run --project my-app --repo . --write --no-repair
-# 指向自建/第三方 OpenAI 格式网关
-kmind bootstrap run --project my-app --repo . --write \
-  --provider openai-compatible --base-url https://gateway/v1 --model deepseek-chat
-```
-
-写入规则：LLM 卡片先过 Zod 与锚点限定，再走与 `kmind capture` **同一质量闸门**；失败时做一次 repair，仍失败则跳过并在报告中列出 `reasons`。低置信卡（默认 `<0.55`）不写入。收尾会生成确定性总览 hub（`related` = 全部明细），满足 graph/coverage 的 hub 要求。
-
-### 3. 人工/Agent 深挖模式（默认）
-
-```bash
-# 一键幂等初始化：补齐 vault 文件 → reindex → 出题单 → 写 FEATURE_TREE → coverage 摘要
-kmind bootstrap run --project my-app --repo .
-kmind bootstrap run --project my-app --repo . --json      # 全部 nextCommands
-kmind bootstrap run --project my-app --repo . --no-tree   # 只出计划不动树
-
-# 预览 DigGroup / DigTask（只读）
 kmind bootstrap preview --project my-app --repo .
-
-# 写入 FEATURE_TREE 的 bootstrap 区（todo，不 capture）
-kmind bootstrap apply-tree --project my-app --repo .
-
-# 列出组 / 输出单组 DigPacket（给宿主 Agent）
-kmind bootstrap delegate --project my-app --repo .
 kmind bootstrap delegate --project my-app --repo . --group packages/core --json
-
-# 进度与标记
 kmind bootstrap status --project my-app
 kmind bootstrap mark --project my-app --task dig-… --status done --asset k-…
-kmind bootstrap sync-tree --project my-app --repo .   # 按 progress 幂等同步树
-
-# capture 成功时可自动 mark
 kmind capture "…" --type architecture_design --bootstrap-task dig-…
 ```
 
 | 能力 | 说明 |
 |:---|:---|
-| 规则 overlay | vault `bootstrap-rules.yaml`（`init --project` 幂等模板；不存在则内置启发式；first-match） |
+| 向导入口 | `kmind bootstrap wizard`（TTY） |
+| 规则 overlay | vault `bootstrap-rules.yaml` |
 | 进度 | `audit/bootstrap-progress.json`（勿提交 git） |
-| 锚点 | 路径级 + 可选 Codegraph 导出符号；不持久化 callers |
-| 可选 LLM | 顶层 `llm` 配置（ADR-005）：四 provider、`kmind llm status/set/test`；`bootstrap run --write` 端到端写入 |
-| 旧配置兼容 | `llm.model` 为空时回退 `bootstrap.llm`（provider=ollama） |
-| Evolution | `todo` DigTask → 队列 `source=bootstrap`（含 `digTaskId` / `groupLabel`） |
-| Delegate 列表 | 返回 `recommendedNext` + `stats`；MCP `kmind_capture.bootstrapTask` 成功后自动 mark |
+| 自动升知识 | `bootstrap.autoReview`；未定义 → 草稿默认搜不到 |
+| Evolution | `todo` DigTask → 队列 `source=bootstrap` |
 
-MCP：`kmind_bootstrap_preview` / `status` / `mark` / `delegate`；capture 可带 `bootstrapTask`。细则：[ADR-004](docs/adr/004-knowledge-bootstrap-hybrid.md) M3、[ADR-005](docs/adr/005-cli-llm-knowledge-build.md)、Skill `kmind-capture` Delegate 模式。
+MCP：`kmind_bootstrap_preview` / `status` / `mark` / `delegate`；capture 可带 `bootstrapTask`。细则：[ADR-004](docs/adr/004-knowledge-bootstrap-hybrid.md)、[ADR-005](docs/adr/005-cli-llm-knowledge-build.md)。
 
 ---
 
@@ -314,10 +293,16 @@ MCP：`kmind_bootstrap_preview` / `status` / `mark` / `delegate`；capture 可�
 
 | 场景 | 顺序 |
 |:---|:---|
+| **需求评估** | `kmind_search`/`kmind_pack`：组合 `process_spec` + `architecture_design` + `best_practice` + `pitfall`（+ 相关 `problem`） |
+| **功能问答** | 召回 `tool_usage` / `process_spec` / `code_snippet` / `best_practice`，再作答 |
+| **案例分析** | 沿 `problem` → `problem_solution`（solves）→ `outcome`（verifies），旁路 `pitfall` |
+| **架构设计** | `architecture_design` + `best_practice` + `pitfall` + 必要 `code_snippet`；推翻旧论须 `supersedes` |
 | **写代码前** | `kmind_pack` / `kmind_search`（防重复造轮子 / 重复建表）。默认不返回已废弃、已过期、已被替代的卡 |
-| **定案后** | `kmind_capture_suggest` → 人确认 → `kmind_capture`（用户不必说「记一下」） |
-| **首次整理系统** | `bootstrap run --write`（CLI 一体化，ADR-005）；或 bootstrap preview → 按组 delegate → 深挖 capture → mark → **coverage** |
-| **查代码结构** | Codegraph（`codegraph_explore`）；决策/踩坑仍走 KMind（ADR-003） |
+| **定案后** | `kmind_capture_suggest` → 人确认 → `kmind_capture`（用户不必说「记一下」；选对九类 type） |
+| **首次整理系统** | `kmind bootstrap wizard`（推荐）；或 `bootstrap run --write` → **coverage** |
+| **查代码结构** | Codegraph（`codegraph_explore`）；决策/业务/踩坑仍走 KMind（ADR-003） |
+
+禁止只捞架构总览作答；九类资产按场景组合使用（见 `AGENTS.md` §3、Skill `kmind-code-bridge`）。
 
 Skills：`kmind-capture`、`kmind-code-bridge`（仓库 `skills/`；`adapters install` / `skills install` 分发）。
 
@@ -331,7 +316,7 @@ Skills：`kmind-capture`、`kmind-code-bridge`（仓库 `skills/`；`adapters in
 2. **管线质量闸**：明细 + 一卡一事 + 禁止 `project=global`；架构/流程须**代码锚点**  
 3. **增量默认挂图**：project 已有资产时，capture 须 `related` / `links` 接到总览或邻卡  
 4. **Coverage**：仅 `complete=true` / `claimCompleteAllowed=true` 可宣称整理完毕；断锚点、过期卡否决 complete  
-5. **Bootstrap 红线**：不自动生成知识正文；delegate 输出不能当 complete  
+5. **Bootstrap 红线**：未定义 autoReview 时写入只留草稿（默认搜不到）；delegate / DigPacket 不能当 complete  
 
 ```bash
 kmind lint
@@ -382,7 +367,7 @@ kmind evolution status
 | `kmind status` | 一眼就绪：vault / MCP 钉死 / daemon / next |
 | `kmind init` | 仅初始化 Vault；`--project` 建仓内 vault（进阶） |
 | `kmind feature-tree` | `FEATURE_TREE.md` 确保 / 维护 |
-| `kmind bootstrap …` | 知识初始化：`run`（一键幂等，`--write` 端到端写入）/ `preview` / `apply-tree` / `sync-tree` / `status` / `mark` / `delegate` |
+| `kmind bootstrap …` | 知识初始化：`wizard`（推荐向导）/ `run --write` / `preview` / `delegate` / `status` / `mark` |
 | `kmind llm …` | LLM 配置：`status` / `set` / `test`（密钥只从环境变量读取） |
 | `kmind compile` | 将 raw 会话编译为知识资产（仍受 Session 双闸门约束） |
 | `kmind search <query>` | 混合检索。默认隐藏废弃、过期、已替代卡；`--include-stale` 看旧卡；`--as-of <iso>` 看当时；精确 id 仍返回并标失效 |
@@ -401,6 +386,7 @@ kmind evolution status
 | `kmind adapters list\|install` | 适配器与 MCP 配置 |
 | `kmind skills install` | 安装 Agent Skills |
 | `kmind schedule …` | 按 adapter cron 自动整理 |
+| `kmind experience …` | 个人经验库（跨平台全局 vault；语言→行业→卡；候选/日报/审核/Git sync） |
 | `kmind hook <event>` | 生命周期 Hook |
 
 ---
@@ -508,6 +494,34 @@ kmind ui
 **Global · 巡检**：全库图谱 + Vault 健康告警。
 
 ![Global 巡检：kmind 项目图谱与 Vault health](docs/images/ui-global-health.jpg)
+
+---
+
+## 个人经验库
+
+与项目 `.kmind-knowledge/` **分离**：本机全局一库，按 **语言 → 行业 → 卡片** 组织。
+
+| OS | 默认路径 |
+|:---|:---|
+| macOS | `~/.kmind` |
+| Linux | `$XDG_DATA_HOME/kmind` 或 `~/.local/share/kmind` |
+| Windows | `%LOCALAPPDATA%\kmind` |
+
+覆盖：`KMIND_PERSONAL_VAULT` / `KMIND_HOME` / `--vault`。行业内置 `general`，可用 `taxonomy add-industry` 自增。
+
+```bash
+kmind experience init              # TTY 下交互引导 LLM/embedding/schedule（可逐项跳过）
+kmind experience sync init --remote git@github.com:you/kmind-personal.git
+# CI：加 --skip-wizard；重跑向导：--force-wizard
+kmind experience mine register --repo /path/to/your/project
+kmind experience mine run          # git 近30天+未提交；仅向导定义了自动 review 才会升为可检索知识
+kmind experience digest --show
+kmind experience confirm-drafts
+kmind --personal schedule start --daemon
+```
+
+进 Git：`knowledge/`、`taxonomy.yaml`、`ontology/`、`asset-types/`、`config.yaml`、`.gitignore`。  
+禁止：`raw/`、`index.db`、`audit/`。
 
 ---
 

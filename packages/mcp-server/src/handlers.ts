@@ -38,6 +38,30 @@ import {
   appendRecallFeedback,
   createCaptureProposal,
   commitCaptureProposal,
+  addIndustry,
+  addLanguage,
+  approveExperienceCandidate,
+  buildExperienceDigest,
+  capturePersonalExperience,
+  confirmExperienceDrafts,
+  createExperienceCandidate,
+  deleteExperienceAsset,
+  deleteExperienceCandidate,
+  initPersonalGitSync,
+  listExperienceCandidates,
+  listMineRepos,
+  loadTaxonomy,
+  mergeExperienceCandidate,
+  personalGitHistory,
+  personalGitSyncStatus,
+  pullPersonalGitSync,
+  pushPersonalGitSync,
+  registerMineRepo,
+  rejectExperienceCandidate,
+  retryPersonalGitSync,
+  runExperienceMine,
+  unregisterMineRepo,
+  OntologyEvolver,
   type AssetTypeRegistry,
   type ExportFilter,
   type ImportConflictPolicy,
@@ -45,6 +69,7 @@ import {
 import {
   AssetLinkSchema,
   DigTaskStatusEnum,
+  GENERAL_INDUSTRY_ID,
   KnowledgeTypeIdSchema,
   type KnowledgeType,
   KMindError,
@@ -1004,9 +1029,189 @@ async function dispatch(
       cache.delete('status');
       return { imported: true, input, format, merge, conflict, result };
     }
+    case 'kmind_experience_taxonomy': {
+      const action = String(args.action ?? 'list');
+      if (action === 'list') return loadTaxonomy(ctx.vault);
+      if (action === 'add-language') {
+        const language = String(args.language ?? '').trim();
+        if (!language) return { error: 'language required' };
+        return addLanguage(
+          ctx.vault,
+          language,
+          args.label ? String(args.label) : undefined,
+        );
+      }
+      if (action === 'add-industry') {
+        const language = String(args.language ?? '').trim();
+        const industry = String(args.industry ?? '').trim();
+        if (!language || !industry) {
+          return { error: 'language and industry required' };
+        }
+        return addIndustry(
+          ctx.vault,
+          language,
+          industry,
+          args.label ? String(args.label) : undefined,
+        );
+      }
+      return { error: `Unknown taxonomy action: ${action}` };
+    }
+    case 'kmind_experience_candidate': {
+      const action = String(args.action ?? 'list');
+      if (action === 'list') {
+        const statusRaw = args.status ? String(args.status) : undefined;
+        const status =
+          statusRaw === 'open' ||
+          statusRaw === 'approved' ||
+          statusRaw === 'rejected' ||
+          statusRaw === 'merged'
+            ? statusRaw
+            : undefined;
+        const candidates = await listExperienceCandidates(ctx.vault, {
+          status,
+        });
+        return { count: candidates.length, candidates };
+      }
+      const content = String(args.content ?? '').trim();
+      const language = String(args.language ?? '').trim();
+      if (!content || !language) {
+        return { error: 'content and language required for create' };
+      }
+      const typeParse = KnowledgeTypeIdSchema.safeParse(
+        String(args.type ?? 'pitfall'),
+      );
+      const candidate = await createExperienceCandidate(ctx.vault, {
+        content,
+        title: String(args.title ?? content.split('\n')[0] ?? 'untitled'),
+        type: typeParse.success ? typeParse.data : 'pitfall',
+        language,
+        industry: String(args.industry ?? GENERAL_INDUSTRY_ID),
+        sourceKind: 'agent',
+      });
+      return { candidate };
+    }
+    case 'kmind_experience_review': {
+      const action = String(args.action ?? '');
+      const id = String(args.id ?? '').trim();
+      if (!id) return { error: 'id required' };
+      const deps = await experienceCaptureDeps(ctx);
+      if (action === 'approve') {
+        return approveExperienceCandidate(ctx.vault, deps, id);
+      }
+      if (action === 'reject') {
+        return {
+          candidate: await rejectExperienceCandidate(
+            ctx.vault,
+            id,
+            args.notes ? String(args.notes) : undefined,
+          ),
+        };
+      }
+      if (action === 'merge') {
+        const prefer = String(args.preferExistingId ?? '').trim();
+        if (!prefer) return { error: 'preferExistingId required' };
+        return mergeExperienceCandidate(ctx.vault, deps, id, prefer);
+      }
+      if (action === 'delete-candidate') {
+        return deleteExperienceCandidate(ctx.vault, id);
+      }
+      if (action === 'delete-asset') {
+        return deleteExperienceAsset(ctx.vault, ctx.store, id);
+      }
+      return { error: `Unknown review action: ${action}` };
+    }
+    case 'kmind_experience_digest': {
+      return buildExperienceDigest(ctx.vault, ctx.store, {
+        date: args.date ? String(args.date) : undefined,
+      });
+    }
+    case 'kmind_experience_sync': {
+      const action = String(args.action ?? 'status');
+      if (action === 'status') return personalGitSyncStatus(ctx.vault);
+      if (action === 'init') {
+        const remote = String(args.remote ?? '').trim();
+        if (!remote) return { error: 'remote required' };
+        return initPersonalGitSync(ctx.vault, {
+          remote,
+          branch: args.branch ? String(args.branch) : undefined,
+        });
+      }
+      if (action === 'push') return pushPersonalGitSync(ctx.vault);
+      if (action === 'pull') return pullPersonalGitSync(ctx.vault);
+      if (action === 'retry') return retryPersonalGitSync(ctx.vault);
+      if (action === 'history') {
+        return personalGitHistory(
+          ctx.vault,
+          typeof args.limit === 'number' ? args.limit : 20,
+        );
+      }
+      return { error: `Unknown sync action: ${action}` };
+    }
+    case 'kmind_experience_capture': {
+      const content = String(args.content ?? '').trim();
+      const language = String(args.language ?? '').trim();
+      if (!content || !language) {
+        return { error: 'content and language required' };
+      }
+      const typeParse = KnowledgeTypeIdSchema.safeParse(
+        String(args.type ?? 'pitfall'),
+      );
+      const deps = await experienceCaptureDeps(ctx);
+      return capturePersonalExperience(ctx.vault, deps, {
+        content,
+        title: args.title ? String(args.title) : undefined,
+        type: typeParse.success ? typeParse.data : 'pitfall',
+        language,
+        industry: String(args.industry ?? GENERAL_INDUSTRY_ID),
+        sourceKind: 'agent',
+      });
+    }
+    case 'kmind_experience_mine': {
+      const action = String(args.action ?? 'list');
+      if (action === 'list') {
+        return { repos: await listMineRepos(ctx.vault) };
+      }
+      if (action === 'register') {
+        const repo = String(args.repo ?? '').trim();
+        if (!repo) return { error: 'repo required' };
+        return registerMineRepo(ctx.vault, repo);
+      }
+      if (action === 'unregister') {
+        const repo = String(args.repo ?? '').trim();
+        if (!repo) return { error: 'repo required' };
+        return unregisterMineRepo(ctx.vault, repo);
+      }
+      if (action === 'run') {
+        const deps = await experienceCaptureDeps(ctx);
+        return runExperienceMine(ctx.vault, deps, {
+          dryRun: args.dryRun === true,
+          includeWorkingTree: args.includeWorkingTree !== false,
+        });
+      }
+      return { error: `Unknown mine action: ${action}` };
+    }
+    case 'kmind_experience_confirm_drafts': {
+      return confirmExperienceDrafts(ctx.vault, ctx.store, {
+        date: args.date ? String(args.date) : undefined,
+        push: typeof args.push === 'boolean' ? args.push : undefined,
+      });
+    }
     default:
       return { error: `Unknown tool: ${name}` };
   }
+}
+
+async function experienceCaptureDeps(ctx: HandlerContext): Promise<{
+  store: SqliteStore;
+  registry: OntologyRegistry;
+  evolver: OntologyEvolver;
+  assetTypes: AssetTypeRegistry;
+}> {
+  const registry = new OntologyRegistry();
+  registry.load(await loadOntology(ctx.vault.ontologyDir));
+  const evolver = new OntologyEvolver(ctx.vault.ontologyDir, registry);
+  const assetTypes = await resolveAssetTypes(ctx);
+  return { store: ctx.store, registry, evolver, assetTypes };
 }
 
 async function resolveAssetTypes(ctx: HandlerContext): Promise<AssetTypeRegistry> {

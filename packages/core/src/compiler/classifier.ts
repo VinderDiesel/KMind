@@ -22,6 +22,8 @@ export interface RawCandidate {
   relatedHint?: string[];
   /** Typed outbound edges (solves / verifies / results_in / …). */
   linksHint?: AssetLink[];
+  /** Extra metadata merged into the compiled asset (e.g. experience language/industry). */
+  metadataHint?: Record<string, unknown>;
 }
 
 export interface ClassificationResult {

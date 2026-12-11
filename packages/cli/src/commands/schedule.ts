@@ -13,6 +13,8 @@ import {
   nextCron,
   runAdapterMaintenance,
   runEvolutionScan,
+  buildExperienceDigest,
+  runExperienceMine,
   saveScheduleState,
   schedulePidPath,
   type AdapterMaintenanceResult,
@@ -322,6 +324,89 @@ async function runScheduleForegroundLoop(ctx: AppContext): Promise<void> {
             }
           } catch {
             /* invalid cron — skip */
+          }
+        }
+      }
+
+      // Personal experience: mine git repos + daily digest (personal vault).
+      if (config.experience?.enabled !== false) {
+        const mineCron = config.experience?.mine?.schedule?.trim();
+        if (
+          mineCron &&
+          config.experience?.mine?.enabled !== false &&
+          (config.experience?.mine?.repos?.length ?? 0) > 0
+        ) {
+          try {
+            assertValidCron(mineCron);
+            const now = new Date();
+            const slot = minuteSlot(now);
+            const state = await loadScheduleState(ctx.vault);
+            const mineSlot = state.runs['__experience_mine__']?.lastSlot;
+            if (cronMatches(mineCron, now) && mineSlot !== slot) {
+              await markRunStart(ctx.vault, '__experience_mine__', slot);
+              try {
+                const report = await runExperienceMine(ctx.vault, {
+                  store: ctx.store,
+                  registry: ctx.registry,
+                  evolver: ctx.evolver,
+                  assetTypes: ctx.assetTypes,
+                });
+                await markRunFinish(ctx.vault, '__experience_mine__', true);
+                log.info('experience mine ok', {
+                  draftsCreated: report.draftsCreated,
+                  unitsScanned: report.unitsScanned,
+                });
+              } catch (err) {
+                const message =
+                  err instanceof Error ? err.message : String(err);
+                await markRunFinish(
+                  ctx.vault,
+                  '__experience_mine__',
+                  false,
+                  message,
+                );
+                log.error('experience mine failed', { error: message });
+              }
+            }
+          } catch {
+            /* invalid mine cron */
+          }
+        }
+
+        const digestCron = config.experience?.digest?.schedule?.trim();
+        if (digestCron) {
+          try {
+            assertValidCron(digestCron);
+            const now = new Date();
+            const slot = minuteSlot(now);
+            const state = await loadScheduleState(ctx.vault);
+            const digestSlot = state.runs['__experience_digest__']?.lastSlot;
+            if (cronMatches(digestCron, now) && digestSlot !== slot) {
+              await markRunStart(ctx.vault, '__experience_digest__', slot);
+              try {
+                const digest = await buildExperienceDigest(
+                  ctx.vault,
+                  ctx.store,
+                );
+                await markRunFinish(ctx.vault, '__experience_digest__', true);
+                log.info('experience digest ok', {
+                  date: digest.date,
+                  openCandidates: digest.summary.openCandidates,
+                });
+              } catch (err) {
+                const message =
+                  err instanceof Error ? err.message : String(err);
+                await markRunFinish(
+                  ctx.vault,
+                  '__experience_digest__',
+                  false,
+                  message,
+                );
+                log.error('experience digest failed', { error: message });
+              }
+            }
+          } catch {
+            /* invalid digest cron */
           }
         }
       }

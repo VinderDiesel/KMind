@@ -130,6 +130,25 @@ describe('llm interactive commands', () => {
     expect(config.llm.apiKeyEnv).toBe('OPENAI_API_KEY');
   });
 
+  it('given compatible needs key and missing env when provider wizard then prints export hint', async () => {
+    const { prompter } = scripted({
+      select: ['openai-compatible'],
+      // baseUrl, apiKeyEnv
+      text: ['https://gateway.example.com/v1', 'KMIND_LLM_API_KEY'],
+      // needsKey?, jsonMode?, askModel?
+      confirm: [true, true, false],
+    });
+    const out = await captureOutput(() =>
+      cmdLlmProviderInteractive(ctx, prompter),
+    );
+
+    const config = await ctx.vault.getConfig();
+    expect(config.llm.provider).toBe('openai-compatible');
+    expect(config.llm.apiKeyEnv).toBe('KMIND_LLM_API_KEY');
+    expect(out).toContain('present=false');
+    expect(out).toContain('export KMIND_LLM_API_KEY=<key>');
+  });
+
   it('given cancel at provider list when wizard then nothing is saved', async () => {
     const { prompter } = scripted({ select: [null] });
     const out = await captureOutput(() =>

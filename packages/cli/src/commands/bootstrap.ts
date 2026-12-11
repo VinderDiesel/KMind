@@ -333,10 +333,20 @@ export interface BootstrapRunOptions {
   apiKeyEnv?: string;
 }
 
+export type BootstrapWriteOutcome = 'written' | 'empty' | 'skipped' | 'plan-only';
+
+export interface BootstrapRunResult {
+  build: KnowledgeBuildReport | null;
+  /** True when --write/--dry-run was requested (not whether cards landed). */
+  wrote: boolean;
+  writeOutcome: BootstrapWriteOutcome;
+  note: string;
+}
+
 export async function cmdBootstrapRun(
   ctx: AppContext,
   options: BootstrapRunOptions,
-): Promise<void> {
+): Promise<BootstrapRunResult> {
   const project = requireProject(options.project, ctx.json);
   const repoRoot = resolveBootstrapRepo(ctx, options.repo);
   const llmOverrides = llmOverridesFrom(options);
@@ -477,9 +487,15 @@ export async function cmdBootstrapRun(
     ...groupCommands.filter((row) => row.todo > 0),
   ];
 
-  const note = wantsWrite
-    ? 'ADR-005: LLM 生成的卡片已逐张通过 capture 质量闸门；低置信/失败卡片被跳过并在 build 报告中列出。仍需 kmind coverage 验证 complete=true。'
-    : 'Bootstrap 默认不写知识正文（ADR-004）。要端到端写入，运行 kmind bootstrap run --write。';
+  const writeOutcome = resolveWriteOutcome(wantsWrite, dryRun, build);
+  const note = buildBootstrapRunNote(wantsWrite, dryRun, build);
+
+  const result: BootstrapRunResult = {
+    build,
+    wrote: wantsWrite && !dryRun,
+    writeOutcome,
+    note,
+  };
 
   const payload = {
     ok: true,
@@ -492,6 +508,7 @@ export async function cmdBootstrapRun(
         : { reindexed: true, assetCount },
     plan: { ...plan.stats, todo },
     build,
+    writeOutcome,
     tree: treeWrite,
     coverage: {
       summary: coverage.summary,
@@ -507,7 +524,7 @@ export async function cmdBootstrapRun(
 
   if (ctx.json) {
     success(payload, true);
-    return;
+    return result;
   }
 
   process.stdout.write(
@@ -551,6 +568,14 @@ export async function cmdBootstrapRun(
         `[kmind]   skip [${row.card.type}] ${row.card.title} — ${row.card.reasons?.[0] ?? row.card.status}\n`,
       );
     }
+    const failedTasks = build.tasks
+      .filter((task) => task.status === 'failed' && task.error)
+      .slice(0, 5);
+    for (const task of failedTasks) {
+      process.stdout.write(
+        `[kmind]   fail ${task.taskId} — ${task.error}\n`,
+      );
+    }
   }
   if (treeWrite) {
     process.stdout.write(
@@ -573,6 +598,73 @@ export async function cmdBootstrapRun(
     );
   }
   process.stdout.write(`\n[kmind] ${note}\n`);
+  return result;
+}
+
+/**
+ * Classify --write/--dry-run outcome for honest CLI/JSON reporting.
+ */
+export function resolveWriteOutcome(
+  wantsWrite: boolean,
+  dryRun: boolean,
+  build: KnowledgeBuildReport | null,
+): BootstrapWriteOutcome {
+  if (!wantsWrite) return 'plan-only';
+  if (!build) return 'empty';
+  if (build.stats.cardsCaptured > 0) return 'written';
+  if (dryRun) return 'skipped';
+  if (build.stats.tasksFailed > 0) return 'empty';
+  return 'skipped';
+}
+
+/**
+ * Human note after bootstrap run — must not claim capture success when none landed.
+ */
+export function buildBootstrapRunNote(
+  wantsWrite: boolean,
+  dryRun: boolean,
+  build: KnowledgeBuildReport | null,
+): string {
+  if (!wantsWrite) {
+    return 'Bootstrap 默认不写知识正文（ADR-004）。要端到端写入，运行 kmind bootstrap run --write。';
+  }
+  if (!build) {
+    return '写库未执行（无 build 报告）。请检查 LLM 配置后重试 kmind bootstrap run --write。';
+  }
+  // dry-run never increments cardsCaptured; success = cards with status dry_run.
+  if (dryRun && countDryRunCards(build) > 0) {
+    return 'ADR-005 dry-run：卡片已过质量闸门演练（未写盘）。正式写入请去掉 --dry-run。';
+  }
+  if (build.stats.cardsCaptured > 0) {
+    return 'ADR-005: 已写入的卡片均通过 capture 质量闸门；被跳过/失败的卡片见 build 报告。仍需 kmind coverage 验证 complete=true。';
+  }
+
+  const errors = build.tasks
+    .map((task) => task.error)
+    .filter((msg): msg is string => Boolean(msg));
+  const unique = [...new Set(errors)].slice(0, 3);
+  const reason =
+    unique.length > 0
+      ? unique.join('；')
+      : build.stats.tasksFailed > 0
+        ? `${build.stats.tasksFailed} 个 DigTask 失败`
+        : '无可写卡片或任务均被跳过';
+
+  if (dryRun) {
+    return `演练未产生可写卡片：${reason}。先 kmind llm test；openai-compatible 可试 kmind llm set --json-mode false。`;
+  }
+  return (
+    `写库未写入任何卡片：${reason}。` +
+    '先 kmind llm test；openai-compatible 可试 kmind llm set --json-mode false；确认后再 kmind bootstrap run --write。'
+  );
+}
+
+function countDryRunCards(build: KnowledgeBuildReport): number {
+  return build.tasks.reduce(
+    (n, task) =>
+      n + task.cards.filter((card) => card.status === 'dry_run').length,
+    0,
+  );
 }
 
 /**
