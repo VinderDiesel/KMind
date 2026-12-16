@@ -4,8 +4,8 @@ Effect levels: `read` | `write` | `sensitive`
 
 | Tool | Effect | Description |
 |:---|:---|:---|
-| `kmind_search` | read | Hybrid search; pass `k-YYYY-MM-DD-NNN` or `k-YYYY-MM-DD-NNN-<4hex>` for exact id lookup; manual captures ranked above session dumps. Default view hides deprecated, expired, and superseded cards. `includeStale=true` keeps them. `asOf` is an ISO datetime historical view and does not downrank. Exact id still returns a stale card with `stale: true`. Loaded judge weights may downrank an older current card; they never drop it |
-| `kmind_pack` | read | **ADR-002 Context Pack:** focus + ego + anchors + `anchorImpact` (callers + co-cites, ADR-003) + problem status (structured recall for Agents; not LLM answers). Prefer over raw search when answering from vault. Query resolution uses the same freshness filter as search. Exact id of a stale card is returned with a hint |
+| `kmind_search` | read | Hybrid search; pass `k-YYYY-MM-DD-NNN` or `k-YYYY-MM-DD-NNN-<4hex>` for exact id lookup; manual captures ranked above session dumps. Default view hides deprecated, expired, and superseded cards. `includeStale=true` keeps them. `asOf` is an ISO datetime historical view and does not downrank. Exact id still returns a stale card with `stale: true`. Loaded judge weights may downrank an older current card; they never drop it. **`scope`**: `all` (default) fuses project + personal vaults; `project` / `personal` limit to one vault. Results include `vault` when fused |
+| `kmind_pack` | read | **ADR-002 Context Pack:** focus + ego + anchors + `anchorImpact` (callers + co-cites, ADR-003) + problem status (structured recall for Agents; not LLM answers). Prefer over raw search when answering from vault. Query resolution uses the same freshness filter as search. Exact id of a stale card is returned with a hint. Same **`scope`** as search; focus may be `vault: personal` experience briefs (**ADR-006**). **`detail`**: `brief`（focus 带 `summary`/`applicability` 与 `citesStale`，省略 body 与 neighborhood，回 `nextQueries` 展开命令）/ `standard`（默认）/ `full`（正文上限 8000，related 卡带 summary）；非法值回落 `standard` 并回 hint。**`maxChars`**（M5，总字符预算）：合法正数 → `clamp(200, 200000)`；非法值回落 `detail` 默认（brief 4000 / standard 12000 / full 48000）并回 hint。返回 `budget`：`{ maxChars, usedChars, truncated, truncatedSections[], stopReason }`（`within_budget` / `budget_exhausted` / `focus_over_budget`）；超预算按 `anchorImpact → neighborhood → related → alternatives → focus.bodyExcerpt → problemStatus` 固定顺序裁剪，focus 永不丢弃；hints 追加 `budget_truncated:<section>` 与 `budget_stop:<reason>`；裁到 related/neighborhood/anchorImpact 时 `nextQueries` 给出 `--max-chars` / `--detail full` 展开建议。**空手救援（P0-4）**：`focus=null` 时返回结构化 `nextActions[]`（`kind`: `broaden` 换更宽场景词 / `scope_personal` 试个人经验库 / `feature_tree_gap` 功能树有行但无卡 / `capture_opportunity` 本次结论值得沉淀），永不返回裸空手 |
 | `kmind_get` | read | Fetch one asset by exact id (prefer over search when id is known) |
 | `kmind_related` | read | Related assets by graph |
 | `kmind_problem_status` | read | Problem resolution: `open` / `addressed` / `verified` via `solves` + `verifies` |
@@ -15,15 +15,15 @@ Effect levels: `read` | `write` | `sensitive`
 | `kmind_bootstrap_mark` | write | Mark DigTask `todo\|capturing\|done` (optional `assetId`); no capture |
 | `kmind_bootstrap_delegate` | read | DigPacket for one `groupLabel`, or list groups with `recommendedNext` + `stats`; host-agent dig checklist |
 | `kmind_status` | read | Vault health stats |
-| `kmind_recall_stats` | read | **ADR-002 M6** local recall stats from `audit/search-queries` (`emptyRate`, pack vs search, `topFocusIds`). Optional `project` / `windowHours` (1–168) |
-| `kmind_recall_feedback` | write | Local usefulness feedback → `audit/recall-feedback` JSONL only (never mutates knowledge) |
+| `kmind_recall_stats` | read | **ADR-002 M6** local recall stats from `audit/search-queries` (`emptyRate`, pack vs search, `topFocusIds`, optional `personalHitRate`, `feedbackCount`, `appliedRate`, `unappliedFocusIds`, **`causeBreakdown`** = 窗口内带 `cause` 反馈的计数分布；无 cause 反馈时字段缺省). Optional `project` / `windowHours` (1–168) |
+| `kmind_recall_feedback` | write | Local usefulness feedback → `audit/recall-feedback` JSONL only (never mutates knowledge); optional `applied` / `changedFiles` / `changedDecision` track whether recall landed; M5 optional **`cause`**（`missing_content` / `wrong_mapping` / `retrieval` / `not_applied` / `schema`，非法 → `{ error:'invalid_args' }`）与 **`project`** 用于失败归因分诊；**P2-8 飞轮**：`cause=missing_content` + `project` 且 7 天内同项目 ≥3 次时，按 ISO 周自动生成 1 条个人经验候选草稿（回执 `recallGap:{created?,missingCount}`；含高频未命中查询与待补「适用场景/边界」，同周不重复，人审后才可晋升） |
 | `kmind_ontology_describe` | read | Ontology class/relation info |
 | `kmind_asset_types` | read | ADR-001 asset type registry: scaffold / guidance / requiredSections / rules (enabled by default; `includeDisabled` / `id`) |
-| `kmind_evolution_queue` | read | **ADR-002 evolution todos:** coverage + lint queue (`refresh` to rescan). Diagnosis only — never auto-captures |
+| `kmind_evolution_queue` | read | **ADR-002 evolution todos:** coverage + lint queue (`refresh` to rescan). Diagnosis only — never auto-captures. M5：`source=feedback` 待办来自近 7 天带 `cause` 的 recall feedback（按 `(project, cause)` 分组，todo 带 `cause`/`project` 与固定 `nextAction`，ack 后保持状态） |
 | `kmind_capture_suggest` | read | **ADR-002 smart write:** duplicates / freshness (`supersedes`, no auto write) / type retype / hub / links / anchors / quality; `proposedCapture` includes registry `guidance`/`scaffold`. Do not default `architecture_design`. Show to human; merge `apply` into capture on confirm. Does not write |
 | `kmind_capture_propose` | write | Stage `CaptureProposal` under `audit/proposals` (no knowledge write). Optional when `capture.twoPhase=true` |
 | `kmind_capture_commit` | write | Commit staged proposal by `proposalId` (same capture path; second commit fails) |
-| `kmind_capture` | write | Capture confirmed knowledge (prefer `kmind_capture_suggest` first; pass `title` + `type` + optional `anchors` / `related` / `links` / `bootstrapTask`). **Type** must be enabled in registry. **Quality gate** failure also returns `suggestions`. Success returns `coverage` + `claimCompleteAllowed`; optional `bootstrapMarked` when DigTask mark succeeds |
+| `kmind_capture` | write | Capture confirmed knowledge (prefer `kmind_capture_suggest` first; pass `title` + `type` + optional `anchors` / `related` / `links` / `incidentIds` / `bootstrapTask` / `appliesTo` / `versionRange` / `excluded` / `applicability`). **`incidentIds`**（M5）：每个 id 须为 `k-YYYY-MM-DD-NNN`（非法 → `{ captured:false, error:'invalid_args', suggestion:'incident ids must be k-YYYY-MM-DD-NNN' }`），合并为 `links: [{ id, relation:'derives_from' }]`（按 `id+relation` 去重）把经验卡挂到事件。 **Type** must be enabled in registry. **`recall.gate=block`**: rejects with `RECALL_GATE` when no recent pack/search for the project — run `kmind_pack` first. **Quality gate** failure also returns `suggestions`. Success returns `coverage` + `claimCompleteAllowed`; optional `bootstrapMarked` when DigTask mark succeeds。`applicability` 写入 `metadata.applicability`（软门禁；存在时不再出「缺适用边界」hint） |
 | `kmind_retire_expired` | write | Retire expired cards: `list` / `deprecate` / `supersede` / `refresh` / `deprecate-all` (prefer `dryRun`). Closes `expired_asset` coverage gaps |
 | `kmind_graph_query` | sensitive | Cypher-like graph query |
 | `kmind_export` | sensitive | Export vault (`tar.gz` / `git`；可选 project/type；`initGit`) |
@@ -34,8 +34,8 @@ Effect levels: `read` | `write` | `sensitive`
 | `kmind_experience_digest` | read | 生成/查看每日经验日报 |
 | `kmind_experience_sync` | sensitive | 个人库 Git 从库：`init` / `push` / `pull` / `status` / `retry` / `history` |
 | `kmind_experience_capture` | write | 直接写入个人经验树（`project=personal` + language/industry） |
-| `kmind_experience_mine` | write | 注册/扫描本地 git 仓（提交历史+未提交）→ draft 经验卡 |
-| `kmind_experience_confirm_drafts` | write | 批量确认 draft→reviewed，可选 push 个人经验 Git |
+| `kmind_experience_mine` | write | 注册/扫描本地 git 仓（提交历史+未提交）→ draft 经验卡（场景化标题/适用场景·边界） |
+| `kmind_experience_confirm_drafts` | write | 批量确认 draft→reviewed；可迁移类型缺「适用场景/适用边界」则 rejected；可选 push 个人经验 Git |
 
 Write/sensitive tools require confirmation or `autoApprove` whitelist (M2).
 

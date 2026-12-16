@@ -35,6 +35,12 @@ export interface SearchQueryLogEntry {
   cacheHit?: boolean;
   /** Pack focus id when kind=pack. */
   focusId?: string | null;
+  /** Dual-vault: all | project | personal | explicit */
+  scope?: string;
+  /** Vault roots consulted for this query. */
+  vaults?: string[];
+  /** How many topHits came from the personal vault. */
+  personalHitCount?: number;
   timestamp: string;
 }
 

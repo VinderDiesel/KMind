@@ -9,6 +9,7 @@ import {
 import type { LlmClient } from '../llm/types.js';
 import { assessCaptureQuality } from '../compiler/capture-quality.js';
 import type { AssetTypeRegistry } from '../asset-types/registry.js';
+import { isPatternTransferableType } from './pattern-contract.js';
 
 export interface MineDraftCard {
   title: string;
@@ -76,11 +77,16 @@ async function draftWithLlm(
     .join('\n\n');
 
   const system = [
-    '你是资深工程师，从 git diff 提炼「可复用的个人工程经验」。',
+    '你是资深工程师，从 git diff 提炼「可跨项目复用的个人工程模式」。',
     '只输出 JSON 对象，字段: title, type, content, language, industry, confidence。',
     'type 只能是: pitfall, problem_solution, best_practice, tool_usage, code_snippet 之一。',
-    'content 必须是 Markdown，含 ## 实现方式 / ## 注意事项 / ## 红线规避，写清前后差异与可执行步骤。',
-    '禁止编造 diff 中没有的路径或符号；不确定就降低 confidence。',
+    'title 必须是场景化短句（如「多独立请求并行化：消除串行 await 瀑布」），禁止「仓库名 + commit 摘要」流水账，禁止只写文件名。',
+    'content 必须是 Markdown，且按顺序包含这些 H2：',
+    '## 适用场景（触发条件：何时套用）',
+    '## 适用边界（何时不能套用）',
+    '## 实现方式 / ## 注意事项 / ## 红线规避',
+    '可选 ## 验证方式（指标或命令）。',
+    '从 diff 抽象可迁移模式；禁止编造 diff 中没有的路径或符号；不确定就降低 confidence。',
   ].join('\n');
 
   const user = [
@@ -126,7 +132,7 @@ function draftWithRules(
   const subject = unit.subject || '代码变更经验';
   const type: KnowledgeType = /fix|bug|hotfix|revert|踩坑|panic/i.test(subject)
     ? 'pitfall'
-    : /refactor|optimi|perf|清理/i.test(subject)
+    : /refactor|optimi|perf|并行|parallel|清理/i.test(subject)
       ? 'best_practice'
       : 'problem_solution';
 
@@ -142,27 +148,39 @@ function draftWithRules(
     })
     .join('\n');
 
+  const scenarioHint = inferScenarioHint(subject, paths);
+  const title = scenarioTitle(subject, type);
+
   const content = [
+    '## 适用场景',
+    scenarioHint,
+    '',
+    '## 适用边界',
+    '有硬数据依赖、必须保序、或下游无容量保护时，不能无上限并行；本卡由规则从 git 降级生成，确认前请对照原 diff。',
+    '',
     '## 实现方式',
     `来源：${unit.kind}${unit.commitSha ? ` commit \`${unit.commitSha.slice(0, 8)}\`` : ' 工作区未提交变更'}。`,
-    `主题：${subject}`,
-    '关键路径：',
+    `主题线索：${subject}`,
+    '相关路径：',
     ...paths.map((p) => `- \`${p}\``),
-    '关键 diff 摘要：',
+    '相关 diff 摘要：',
     hunks || '- （无文本 diff，可能是二进制或空变更）',
-    '1. 对照上述路径的前后差异，确认意图与边界',
+    '1. 对照上述路径的前后差异，抽象可复用步骤（勿只复述文件名）',
     '2. 用仓库内测试或 `git diff` / `git show` 复核',
     '',
     '## 注意事项',
-    '本卡由规则从 git 变更降级生成，细节可能不完整；确认前请打开原 diff 核对。',
+    '本卡由规则从 git 变更降级生成，细节可能不完整；晋升前请补全场景与边界表述。',
     `语言提示：${language}；行业桶：${industry}。`,
     '',
     '## 红线规避',
-    '禁止在未读 diff 的情况下把本卡当最终方案；禁止把密钥/凭证写进经验正文。',
+    '禁止在未读 diff 的情况下把本卡当最终方案；禁止把密钥/凭证写进经验正文；禁止标题只写仓库/commit 流水。',
+    '',
+    '## 验证方式',
+    '确认前补充可核对证据（测试命令、延迟/错误率前后对比等）。',
   ].join('\n');
 
   return {
-    title: subject.slice(0, 180),
+    title: title.slice(0, 180),
     type,
     content,
     language,
@@ -170,6 +188,35 @@ function draftWithRules(
     confidence: 0.58,
     decidedBy: 'rule',
   };
+}
+
+function inferScenarioHint(subject: string, paths: string[]): string {
+  if (/parallel|Promise\.all|并发|并行|waterfall|串行/i.test(subject)) {
+    return '多个互不依赖的 I/O/HTTP/DB 请求被写成串行 await，导致尾延迟叠加；需要并行或有界扇出时套用。';
+  }
+  if (/perf|optimi|性能|慢查询|p95|latency/i.test(subject)) {
+    return '同类性能问题再次出现（延迟/吞吐变差）且改动意图是优化路径而非一次性业务修补时套用。';
+  }
+  if (/fix|bug|hotfix|踩坑|panic/i.test(subject)) {
+    return `再次遇到与「${subject.slice(0, 80)}」同类失败模式时套用；对照相关路径：${paths.slice(0, 3).map((p) => `\`${p}\``).join('、') || '（见实现方式）'}。`;
+  }
+  return `当再次出现与「${subject.slice(0, 100)}」同类工程场景时套用本卡做法；相关路径仅作实例锚点，勿当成唯一仓库专属流程。`;
+}
+
+function scenarioTitle(subject: string, type: KnowledgeType): string {
+  const cleaned = subject
+    .replace(/^(feat|fix|chore|docs|refactor|perf|test)(\([^)]*\))?:\s*/i, '')
+    .trim();
+  if (/parallel|Promise\.all|并发|并行/i.test(subject)) {
+    return '多独立请求并行化：消除串行 await 瀑布';
+  }
+  if (type === 'pitfall') {
+    return `踩坑模式：${cleaned.slice(0, 120) || '同类失败复现与规避'}`;
+  }
+  if (type === 'best_practice') {
+    return `可复用做法：${cleaned.slice(0, 120) || '工程最佳实践'}`;
+  }
+  return `解法模式：${cleaned.slice(0, 120) || '问题解决方案'}`;
 }
 
 function gateDraft(
@@ -181,6 +228,7 @@ function gateDraft(
     title: draft.title,
     typeDef,
     incremental: false,
+    personalPattern: isPatternTransferableType(draft.type),
   });
   if (!quality.ok) {
     // Soften: keep as draft with lower confidence if only length issues mid-way

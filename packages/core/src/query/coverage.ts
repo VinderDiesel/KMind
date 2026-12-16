@@ -23,6 +23,7 @@ const ANCHOR_TYPES: ReadonlySet<KnowledgeType> = new Set([
   'tool_usage',
   'process_spec',
   'code_snippet',
+  'concept',
 ]);
 
 export type CoverageIssueCode =
@@ -52,6 +53,7 @@ const NON_ARCHITECTURE_TYPES: ReadonlySet<KnowledgeType> = new Set([
   'process_spec',
   'code_snippet',
   'best_practice',
+  'concept',
 ]);
 
 const TYPE_MONO_MIN_DETAILS = 4;

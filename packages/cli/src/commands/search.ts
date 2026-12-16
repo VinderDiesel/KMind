@@ -1,10 +1,14 @@
-import { createQueryEngine } from '@kmind/core';
 import type { KnowledgeType } from '@kmind/shared';
-import type { AppContext } from '../context.js';
+import type { SearchScope } from '@kmind/core';
+import {
+  resolveScopeContext,
+  type AppContext,
+} from '../context.js';
 import { success } from '../exit.js';
+import { id, muted, score, title, vaultTag } from '../style.js';
 
 /**
- * Hybrid search.
+ * Hybrid search (default: project + personal dual-vault).
  */
 export async function cmdSearch(
   ctx: AppContext,
@@ -15,10 +19,18 @@ export async function cmdSearch(
     project?: string;
     includeStale?: boolean;
     asOf?: string;
+    scope?: SearchScope;
+    noExperience?: boolean;
+    vault?: string;
   },
 ): Promise<void> {
-  const engine = createQueryEngine(ctx.vault, ctx.store);
-  const results = await engine.search({
+  const scoped = await resolveScopeContext({
+    vault: options.vault,
+    json: ctx.json,
+    scope: options.scope,
+    noExperience: options.noExperience,
+  });
+  const results = await scoped.engine.search({
     query,
     type: options.type as KnowledgeType | undefined,
     project: options.project,
@@ -26,18 +38,33 @@ export async function cmdSearch(
     includeStale: options.includeStale,
     asOf: options.asOf,
     source: 'cli',
-  });
+    ...(options.scope ? { scope: options.scope } : {}),
+  } as Parameters<typeof scoped.engine.search>[0]);
+
   if (ctx.json) {
-    success(results, true);
+    success(
+      results.map((r) => ({
+        ...r,
+        vault: r.vault,
+        vaultRoot: r.vaultRoot,
+      })),
+      true,
+    );
     return;
   }
   if (results.length === 0) {
-    process.stdout.write('No results.\n');
+    process.stdout.write(`${muted('No results.')}\n`);
+    if (!scoped.personalVaultAvailable && scoped.scope !== 'project') {
+      process.stdout.write(`${muted('(personal vault unavailable)')}\n`);
+    }
     return;
   }
   for (const r of results) {
+    const tag = vaultTag(r.vault);
+    const stale = r.stale ? ` ${muted('stale')}` : '';
+    const matched = muted(`(${r.matchedBy.join(',')})`);
     process.stdout.write(
-      `[${r.score.toFixed(3)}] ${r.asset.id} ${r.asset.title} (${r.matchedBy.join(',')})${r.stale ? ' stale' : ''}\n`,
+      `${tag} ${score(r.score)} ${id(r.asset.id)} ${title(r.asset.title)} ${matched}${stale}\n`,
     );
   }
 }

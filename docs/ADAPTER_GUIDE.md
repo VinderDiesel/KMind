@@ -27,12 +27,13 @@ Each adapter implements the `Adapter` interface from `@kmind/core`:
 
 ## Agent Skills
 
-Bundled skills live in repo `skills/` (also shipped as `packages/cli/skills/`):
+Bundled skills live in repo `skills/` (mirrored to `packages/cli/skills/` by `scripts/sync-skills.mjs` before `pnpm build`):
 
 | Skill | Role |
 |:---|:---|
 | `kmind-capture` | High-quality vault writes (search → template capture) |
 | `kmind-code-bridge` | Route structure Qs to Codegraph, experience Qs to KMind; optional code anchors on capture |
+| `kmind-memory` | Cross-platform shared memory entry (`kmind_pack` → `kmind_capture` → `kmind_coverage`) |
 
 | Command | Effect |
 |:---|:---|

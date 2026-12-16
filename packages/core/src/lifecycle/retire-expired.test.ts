@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createKnowledgeAsset, resetFactoryCounters } from '@kmind/shared';
@@ -108,6 +108,61 @@ describe('retireExpired', () => {
         (l) => l.id === oldA.id && l.relation === 'supersedes',
       ),
     ).toBe(true);
+  });
+
+  it('given supersede with dependents when retire then receipt lists affected and dependent bytes intact', async () => {
+    const oldA = createKnowledgeAsset({
+      id: 'k-2026-11-12-010',
+      title: 'old',
+      project: 'p',
+    });
+    Object.assign(oldA, { expiresAt: '2020-01-01T00:00:00.000Z' });
+    const neu = createKnowledgeAsset({
+      id: 'k-2026-11-12-011',
+      title: 'new',
+      project: 'p',
+    });
+    const dep = createKnowledgeAsset({
+      id: 'k-2026-11-12-012',
+      title: 'dependent',
+      project: 'p',
+      related: [oldA.id],
+    });
+    await markdown.write(oldA);
+    await markdown.write(neu);
+    const depPath = await markdown.write(dep);
+    await store.upsertAsset(oldA);
+    await store.upsertAsset(neu);
+    await store.upsertAsset(dep);
+    const depBefore = readFileSync(depPath, 'utf8');
+    const auditDir = path.join(dir, 'audit');
+
+    const result = await retireExpired({
+      store,
+      markdown,
+      assets: [oldA, neu, dep],
+      action: 'supersede',
+      id: oldA.id,
+      by: neu.id,
+      auditDir,
+      now: new Date('2026-11-12T00:00:00.000Z'),
+    });
+    expect(result.affected?.length).toBeGreaterThanOrEqual(1);
+    expect(result.affected?.some((a) => a.id === dep.id)).toBe(true);
+    expect(result.auditFile).toBe(
+      path.join(auditDir, 'supersede-20261112.json'),
+    );
+    const receipt = JSON.parse(
+      readFileSync(result.auditFile!, 'utf8'),
+    ) as { oldId: string; by: string; affected: Array<{ id: string }> };
+    expect(receipt.oldId).toBe(oldA.id);
+    expect(receipt.by).toBe(neu.id);
+    expect(receipt.affected.some((a) => a.id === dep.id)).toBe(true);
+    // Dependent card bytes must be untouched by supersede.
+    expect(readFileSync(depPath, 'utf8')).toBe(depBefore);
+    // Old card body is preserved (only status/metadata lifecycle stamp changes).
+    const oldNext = await store.getAsset(oldA.id);
+    expect(oldNext?.body).toBe(oldA.body);
   });
 
   it('given refresh when retire then clears expiresAt', async () => {

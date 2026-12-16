@@ -21,6 +21,7 @@ import {
   pullPersonalGitSync,
   pushPersonalGitSync,
   registerMineRepo,
+  discoverMineRepos,
   rejectExperienceCandidate,
   renderExperienceDigestMarkdown,
   resolvePersonalVaultRoot,
@@ -406,6 +407,28 @@ export async function cmdExperienceWhere(
 /**
  * Mine git repos: register / unregister / list / run.
  */
+/**
+ * Discover git repos with project vaults; optional register into mine.repos.
+ */
+export async function cmdExperienceMineDiscover(
+  ctx: AppContext,
+  options: { root?: string; depth?: number; register?: boolean },
+): Promise<void> {
+  const repos = await discoverMineRepos({
+    root: options.root,
+    depth: options.depth,
+  });
+  if (!options.register) {
+    success({ repos, dryRun: true }, ctx.json);
+    return;
+  }
+  const registered: Array<{ repo: string; added: boolean }> = [];
+  for (const repo of repos) {
+    registered.push({ repo, ...(await registerMineRepo(ctx.vault, repo)) });
+  }
+  success({ repos, registered }, ctx.json);
+}
+
 export async function cmdExperienceMine(
   ctx: AppContext,
   action: 'register' | 'unregister' | 'list' | 'run',

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  ApplicabilitySchema,
   CodeAnchorSchema,
   KnowledgeTypeIdSchema,
 } from './knowledge-asset.schema.js';
@@ -14,6 +15,12 @@ export const PackAssetBriefSchema = z.object({
   confidence: z.number().optional(),
   /** Truncated body for prompt packing. */
   bodyExcerpt: z.string(),
+  /** First-section summary (before first `##`), capped 160 chars. */
+  summary: z.string().optional(),
+  /** Structured applicability premises (metadata.applicability). */
+  applicability: ApplicabilitySchema.optional(),
+  /** Deprecated / expired / superseded ids cited by this brief. */
+  citesStale: z.array(z.string()).optional(),
   tags: z.array(z.string()).default([]),
   links: z
     .array(
@@ -24,6 +31,8 @@ export const PackAssetBriefSchema = z.object({
     )
     .default([]),
   related: z.array(z.string()).default([]),
+  /** Dual-vault recall: which vault owns this brief. */
+  vault: z.enum(['project', 'personal']).optional(),
 });
 export type PackAssetBrief = z.infer<typeof PackAssetBriefSchema>;
 
@@ -33,6 +42,7 @@ export const PackSearchHitSchema = z.object({
   type: KnowledgeTypeIdSchema,
   score: z.number(),
   matchedBy: z.array(z.string()),
+  vault: z.enum(['project', 'personal']).optional(),
 });
 export type PackSearchHit = z.infer<typeof PackSearchHitSchema>;
 
@@ -92,12 +102,68 @@ export const PackAnchorImpactSchema = z.object({
 });
 export type PackAnchorImpact = z.infer<typeof PackAnchorImpactSchema>;
 
+/** Sections that may be trimmed to fit the disclosure budget (fixed priority order). */
+export const PackBudgetSectionEnum = z.enum([
+  'anchorImpact',
+  'neighborhood',
+  'related',
+  'alternatives',
+  'focus',
+  'problemStatus',
+]);
+export type PackBudgetSection = z.infer<typeof PackBudgetSectionEnum>;
+
+export const PackBudgetStopReasonEnum = z.enum([
+  'within_budget',
+  'budget_exhausted',
+  'focus_over_budget',
+]);
+export type PackBudgetStopReason = z.infer<typeof PackBudgetStopReasonEnum>;
+
+/** Disclosure budget telemetry (optional additive contract field). */
+export const PackBudgetSchema = z.object({
+  maxChars: z.number().int().positive(),
+  /** JSON.stringify(pack without budget).length */
+  usedChars: z.number().int().nonnegative(),
+  truncated: z.boolean(),
+  truncatedSections: z.array(PackBudgetSectionEnum).default([]),
+  stopReason: PackBudgetStopReasonEnum,
+});
+export type PackBudget = z.infer<typeof PackBudgetSchema>;
+
+/**
+ * Rescue guidance returned when a pack finds no focus card (P0-4):
+ * empty-handed must teach the Agent what to try next, not just "no results".
+ */
+export const PackNextActionSchema = z.object({
+  kind: z.enum([
+    'broaden',
+    'scope_personal',
+    'feature_tree_gap',
+    'capture_opportunity',
+  ]),
+  detail: z.string().min(1),
+});
+export type PackNextAction = z.infer<typeof PackNextActionSchema>;
+
 /**
  * Structured recall pack for Agents (ADR-002).
  * Versioned contract — bump `version` when breaking fields change.
  */
 export const ContextPackSchema = z.object({
   version: z.literal('1'),
+  /** Progressive disclosure tier (default standard). */
+  detail: z.enum(['brief', 'standard', 'full']).optional(),
+  /** Disclosure budget telemetry (M5; optional additive field). */
+  budget: PackBudgetSchema.optional(),
+  /** Executable follow-up commands (e.g. expand to full detail). */
+  nextQueries: z.array(z.string()).optional(),
+  /** Rescue guidance when focus is null (P0-4; optional additive field). */
+  nextActions: z.array(PackNextActionSchema).optional(),
+  /** Stable visible-content hash for session-level dedup (P1-5). */
+  fingerprint: z.string().optional(),
+  /** FEATURE_TREE dig row of the focus card, ≤500 chars (P1-7). */
+  featureTreeDigest: z.string().max(500).optional(),
   /** Echo of the request query (when resolved via search). */
   query: z.string().optional(),
   /** Primary focus asset; null when nothing matched. */

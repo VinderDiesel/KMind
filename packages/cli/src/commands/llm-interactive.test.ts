@@ -73,6 +73,7 @@ describe('llm interactive commands', () => {
       assetTypes: await createAssetTypeRegistry(vault.assetTypesDir),
       adapters: [],
       json: false,
+      vaultScope: 'project',
     };
     origWrite = process.stdout.write.bind(process.stdout);
   });
@@ -146,7 +147,7 @@ describe('llm interactive commands', () => {
     expect(config.llm.provider).toBe('openai-compatible');
     expect(config.llm.apiKeyEnv).toBe('KMIND_LLM_API_KEY');
     expect(out).toContain('present=false');
-    expect(out).toContain('export KMIND_LLM_API_KEY=<key>');
+    expect(out).toContain('稍后可运行：kmind llm model');
   });
 
   it('given cancel at provider list when wizard then nothing is saved', async () => {

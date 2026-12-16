@@ -1,0 +1,11 @@
+id: codex
+label: Codex CLI
+docsUrl: https://developers.openai.com/codex
+install:
+  kind: config-inject
+  mcpConfigPath: "~/.codex/config.toml"
+  format: toml
+  mcpKeyPath: ["mcp_servers"]
+sessions: []
+verify:
+  command: ["codex", "--version"]

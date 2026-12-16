@@ -14,6 +14,7 @@ import {
   AuditLogger,
   appendSearchQueryLog,
   sanitizeTitle,
+  assertProjectRecallGate,
   assessCaptureQuality,
   assessProjectCoverage,
   assessOverviewChildrenDepth,
@@ -27,6 +28,9 @@ import {
   loadBootstrapProgress,
   loadEvolutionQueue,
   markBootstrapProgressTask,
+  markFeatureTreeTaskDone,
+  shardFeatureTree,
+  normalizeApplicability,
   resolveBootstrapCandidateType,
   runEvolutionScan,
   isOverviewTitle,
@@ -36,6 +40,8 @@ import {
   summarizeDelegateGroups,
   summarizeSearchQueryLogs,
   appendRecallFeedback,
+  maybeStageMissingContentCandidate,
+  DEFAULT_PACK_MAX_CHARS,
   createCaptureProposal,
   commitCaptureProposal,
   addIndustry,
@@ -71,11 +77,35 @@ import {
   DigTaskStatusEnum,
   GENERAL_INDUSTRY_ID,
   KnowledgeTypeIdSchema,
+  KnowledgeAssetIdPattern,
+  RecallCauseEnum,
+  type ContextPack,
   type KnowledgeType,
   KMindError,
 } from '@kmind/shared';
 import { MCP_TOOLS, type ToolEffect } from './tools.js';
 import { LruTtlCache } from './cache.js';
+
+/**
+ * P1-5 session dedup: pack fingerprints already served by this MCP server
+ * process (one process ≈ one agent session, 2h window, capped LRU).
+ */
+const packRecalled = new LruTtlCache<true>(200, 2 * 60 * 60 * 1000);
+
+/**
+ * On a repeated pack with the same visible content, hint `alreadyRecalled`
+ * and drop the body excerpt — the agent should reuse the earlier result
+ * instead of re-injecting the same knowledge into context.
+ */
+export function markAlreadyRecalled(pack: ContextPack): void {
+  if (!pack.fingerprint) return;
+  if (packRecalled.get(pack.fingerprint)) {
+    pack.hints.push(`alreadyRecalled:${pack.fingerprint}`);
+    if (pack.focus) pack.focus.bodyExcerpt = '';
+    return;
+  }
+  packRecalled.set(pack.fingerprint, true);
+}
 
 export interface HandlerContext {
   vault: Vault;
@@ -84,6 +114,10 @@ export interface HandlerContext {
   autoApprove: string[];
   terminal?: string;
   assetTypes?: AssetTypeRegistry;
+  /** Dual-vault: personal vault path when available. */
+  personalVaultPath?: string | null;
+  projectVaultPath?: string | null;
+  personalVaultAvailable?: boolean;
 }
 
 const cache = new LruTtlCache<unknown>(256, 30_000);
@@ -187,6 +221,13 @@ async function dispatch(
         });
         return hit;
       }
+      const scopeArg =
+        args.scope === 'project' ||
+        args.scope === 'personal' ||
+        args.scope === 'all'
+          ? args.scope
+          : undefined;
+      // Omit scope when unset so ScopedQueryEngine uses config defaultScope.
       const results = await ctx.engine.search({
         query,
         type,
@@ -195,7 +236,8 @@ async function dispatch(
         includeStale,
         asOf,
         source: 'mcp',
-      });
+        ...(scopeArg ? { scope: scopeArg } : {}),
+      } as Parameters<typeof ctx.engine.search>[0]);
       const payload = results.map((r) => ({
         id: r.asset.id,
         title: r.asset.title,
@@ -203,9 +245,19 @@ async function dispatch(
         matchedBy: r.matchedBy,
         type: r.asset.type,
         stale: r.stale === true,
+        vault: r.vault,
+        vaultRoot: r.vaultRoot,
       }));
       cache.set(key, payload);
       return payload;
+    }
+    case 'kmind_vaults': {
+      return {
+        projectVault: ctx.projectVaultPath ?? null,
+        personalVault: ctx.personalVaultPath ?? null,
+        personalVaultAvailable: Boolean(ctx.personalVaultAvailable),
+        writeVault: ctx.vault.root,
+      };
     }
     case 'kmind_get': {
       const id = String(args.id ?? '');
@@ -224,6 +276,12 @@ async function dispatch(
         source: asset.source,
         metadata: asset.metadata,
         body: asset.body,
+        vault:
+          asset.project === 'personal'
+            ? 'personal'
+            : ctx.projectVaultPath
+              ? 'project'
+              : undefined,
       };
     }
     case 'kmind_problem_status': {
@@ -448,6 +506,37 @@ async function dispatch(
           suggestion: 'useful must be boolean',
         };
       }
+      const causeRaw =
+        typeof args.cause === 'string' && args.cause.trim()
+          ? args.cause.trim()
+          : undefined;
+      let cause: ReturnType<typeof RecallCauseEnum.parse> | undefined;
+      if (causeRaw) {
+        const parsed = RecallCauseEnum.safeParse(causeRaw);
+        if (!parsed.success) {
+          return {
+            error: 'invalid_args',
+            suggestion: `cause must be one of: ${RecallCauseEnum.options.join(' | ')}`,
+          };
+        }
+        cause = parsed.data;
+      }
+      const project =
+        typeof args.project === 'string' && args.project.trim()
+          ? args.project.trim()
+          : undefined;
+      const applied =
+        typeof args.applied === 'boolean' ? args.applied : undefined;
+      const changedFiles = Array.isArray(args.changedFiles)
+        ? args.changedFiles
+            .filter((v): v is string => typeof v === 'string')
+            .map((v) => v.trim())
+            .filter(Boolean)
+        : undefined;
+      const changedDecision =
+        typeof args.changedDecision === 'string' && args.changedDecision.trim()
+          ? args.changedDecision.trim()
+          : undefined;
       const path = await appendRecallFeedback(ctx.vault.auditDir, {
         useful: args.useful,
         focusId:
@@ -462,9 +551,38 @@ async function dispatch(
           typeof args.note === 'string' && args.note.trim()
             ? args.note.trim()
             : undefined,
+        ...(cause ? { cause } : {}),
+        ...(project ? { project } : {}),
+        applied,
+        changedFiles: changedFiles?.length ? changedFiles : undefined,
+        changedDecision,
         source: 'mcp',
       });
-      return { ok: true, path, useful: args.useful };
+      // P2-8 flywheel: repeated missing_content stages a draft candidate.
+      let recallGap: { created?: string; missingCount: number } | undefined;
+      if (cause === 'missing_content' && project) {
+        try {
+          const gap = await maybeStageMissingContentCandidate(
+            ctx.vault,
+            project,
+          );
+          recallGap = {
+            missingCount: gap.missingCount,
+            ...(gap.created ? { created: gap.created.id } : {}),
+          };
+        } catch {
+          /* staging is best-effort */
+        }
+      }
+      return {
+        ok: true,
+        path,
+        useful: args.useful,
+        ...(cause ? { cause } : {}),
+        ...(project ? { project } : {}),
+        ...(applied !== undefined ? { applied } : {}),
+        ...(recallGap ? { recallGap } : {}),
+      };
     }
     case 'kmind_ontology_describe': {
       const registry = new OntologyRegistry();
@@ -508,7 +626,28 @@ async function dispatch(
       const includeStale = args.includeStale === true;
       const asOf = readAsOf(args);
       if (typeof asOf === 'object') return asOf;
-      return ctx.engine.pack({
+      const scopeArg =
+        args.scope === 'project' ||
+        args.scope === 'personal' ||
+        args.scope === 'all'
+          ? args.scope
+          : undefined;
+      const detailArg =
+        typeof args.detail === 'string' ? args.detail.trim() : undefined;
+      const detail =
+        detailArg === 'brief' || detailArg === 'standard' || detailArg === 'full'
+          ? detailArg
+          : undefined;
+      const rawMaxChars = args.maxChars;
+      const validMaxChars =
+        typeof rawMaxChars === 'number' &&
+        Number.isFinite(rawMaxChars) &&
+        rawMaxChars > 0
+          ? rawMaxChars
+          : undefined;
+      const invalidMaxChars =
+        rawMaxChars !== undefined && validMaxChars === undefined;
+      const pack = await ctx.engine.pack({
         id,
         query,
         project:
@@ -521,10 +660,23 @@ async function dispatch(
             : undefined,
         depth: Number.isFinite(depth) ? depth : 1,
         neighborCap: Number.isFinite(neighborCap) ? neighborCap : 24,
+        ...(detail ? { detail } : {}),
+        ...(validMaxChars !== undefined ? { maxChars: validMaxChars } : {}),
         includeStale,
         asOf,
         source: 'mcp',
-      });
+        ...(scopeArg ? { scope: scopeArg } : {}),
+      } as Parameters<typeof ctx.engine.pack>[0]);
+      if (detailArg && !detail) {
+        pack.hints.push(`invalid detail=${detailArg}，已回落 standard`);
+      }
+      if (invalidMaxChars) {
+        pack.hints.push(
+          `invalid max_chars=${String(rawMaxChars)}，已回落默认 ${DEFAULT_PACK_MAX_CHARS[detail ?? 'standard']}`,
+        );
+      }
+      markAlreadyRecalled(pack);
+      return pack;
     }
     case 'kmind_evolution_queue': {
       if (args.refresh === true) {
@@ -758,6 +910,22 @@ async function dispatch(
           suggestion: '例如 project: "ccdp-ontology" 或 "meta-brain"',
         };
       }
+      try {
+        await assertProjectRecallGate(ctx.vault, ctx.store, project);
+      } catch (err) {
+        const gate =
+          err instanceof KMindError && err.category === 'RECALL_GATE'
+            ? err
+            : null;
+        return {
+          captured: false,
+          error: 'recall_gate',
+          category: 'RECALL_GATE',
+          reasons: [gate?.message ?? String(err)],
+          suggestion:
+            gate?.suggestion ?? `kmind_pack "<场景词>" project=${project}`,
+        };
+      }
       const typeParse = KnowledgeTypeIdSchema.safeParse(
         args.type ?? 'best_practice',
       );
@@ -782,12 +950,46 @@ async function dispatch(
       const related = Array.isArray(args.related)
         ? args.related.filter((x): x is string => typeof x === 'string')
         : undefined;
-      const links = Array.isArray(args.links)
+      const rawLinks = Array.isArray(args.links)
         ? args.links
             .map((item) => AssetLinkSchema.safeParse(item))
             .filter((r) => r.success)
             .map((r) => r.data)
         : undefined;
+      let incidentIds: string[] = [];
+      if (args.incidentIds !== undefined) {
+        if (
+          !Array.isArray(args.incidentIds) ||
+          args.incidentIds.some(
+            (x) => typeof x !== 'string' || !KnowledgeAssetIdPattern.test(x),
+          )
+        ) {
+          return {
+            captured: false,
+            error: 'invalid_args',
+            suggestion: 'incident ids must be k-YYYY-MM-DD-NNN',
+          };
+        }
+        incidentIds = [
+          ...new Set(args.incidentIds as string[]),
+        ];
+      }
+      const links =
+        incidentIds.length > 0
+          ? (() => {
+              const out = [...(rawLinks ?? [])];
+              const seen = new Set(
+                out.map((l) => `${l.id}|${l.relation}`),
+              );
+              for (const id of incidentIds) {
+                const key = `${id}|derives_from`;
+                if (seen.has(key)) continue;
+                seen.add(key);
+                out.push({ id, relation: 'derives_from' as const });
+              }
+              return out;
+            })()
+          : rawLinks;
       // Incremental default: if project already has assets, force graph attach + depth.
       const peers = await ctx.store.queryAssets({ project, limit: 200 });
       const hubIds = peers
@@ -807,6 +1009,13 @@ async function dispatch(
           )
         : undefined;
       const vaultConfig = await ctx.vault.getConfig();
+      const applicability = normalizeApplicability({
+        applicability: args.applicability,
+        appliesTo: args.appliesTo,
+        versionRange: args.versionRange,
+        excluded: args.excluded,
+        condition: args.condition,
+      });
       const quality = assessCaptureQuality(content, type, {
         title,
         related,
@@ -821,6 +1030,7 @@ async function dispatch(
         hubIds,
         typeDef,
         strictTopic: vaultConfig.capture.strictTopic === true,
+        hasStructuredApplicability: Boolean(applicability),
         ...(bootstrapCandidateType
           ? {
               bootstrapCandidateType,
@@ -903,6 +1113,7 @@ async function dispatch(
           ...(anchors ? { anchors } : {}),
           ...(related?.length ? { related } : {}),
           ...(links?.length ? { links } : {}),
+          ...(applicability ? { metadata: { applicability } } : {}),
           timestamp: new Date().toISOString(),
         })}\n`,
       );
@@ -955,6 +1166,17 @@ async function dispatch(
             assetId: newest?.id,
           });
           bootstrapMarked = bootstrapTask;
+          // P1-7: keep FEATURE_TREE dig rows in sync without another rebuild.
+          try {
+            await markFeatureTreeTaskDone(
+              ctx.vault.root,
+              bootstrapTask,
+              newest?.id,
+            );
+            await shardFeatureTree(ctx.vault.root);
+          } catch {
+            /* tree sync is best-effort; never fails a capture */
+          }
         } catch (err) {
           bootstrapMarkError =
             err instanceof Error ? err.message : String(err);
@@ -965,6 +1187,7 @@ async function dispatch(
         relativePath,
         title,
         type,
+        ...(applicability ? { applicability } : {}),
         compile: result,
         coverage: {
           complete: coverage.complete,

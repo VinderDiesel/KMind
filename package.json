@@ -10,13 +10,14 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "pnpm -r --filter=./packages/** run build && node scripts/link-global-cli.mjs",
+    "build": "node scripts/sync-skills.mjs && pnpm -r --filter=./packages/** run build && node scripts/link-global-cli.mjs",
     "link:cli": "node scripts/link-global-cli.mjs",
     "postinstall": "node scripts/link-global-cli.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "typecheck": "pnpm -r --filter=./packages/** run typecheck",
+    "typecheck": "pnpm -r --filter=./packages/** run typecheck && pnpm run typecheck:tests",
+    "typecheck:tests": "tsc -p tests/tsconfig.json --noEmit",
     "lint": "pnpm typecheck",
     "clean": "pnpm -r --filter=./packages/** run clean",
     "kmind": "node packages/cli/dist/index.js"

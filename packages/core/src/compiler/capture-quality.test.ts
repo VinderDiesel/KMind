@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createAssetTypeRegistry } from '../asset-types/registry.js';
 import {
   assessCaptureQuality,
   countComponentBlobs,
@@ -202,6 +203,115 @@ export function hello(): number { return 1; }
   });
 });
 
+describe('concept type semantics', () => {
+  const CONCEPT_BODY = `
+## 定义
+「订单完成」在本项目中指支付成功且全部子发货单签收，而不是接口返回成功。
+前端看到的「已完成」徽标只是派生展示，不代表订单聚合根已经进入终态。
+
+## 易混淆对象
+- 请求受理（RequestAccepted）≠ 业务完成（OrderCompleted）：前者只代表请求进入队列。
+- 发货单签收（ShipmentSigned）≠ 订单完成：拆单后必须全部子单签收才成立。
+
+## 状态与作用域
+状态作用域为订单聚合根；发货单拥有自己的签收状态，二者不能互相替代。
+退款中属于订单级中间态，不能按「未完成」处理；取消后不再接受签收推进。
+
+## 工程映射
+- \`packages/order/src/order-status.ts\` · \`deriveOrderStatus\` · function
+- \`packages/order/src/shipment-sign.ts\` · \`onShipmentSigned\` · function
+
+## 关键约束
+- 所有子发货单签收后才能把订单置为 completed，必须由状态机唯一出口写入。
+- 任何消费者不得自行拼接状态判断，需要消费方统一调用派生函数。
+
+## 验证入口
+- 单测 \`order-status.test.ts\` 覆盖拆单与部分签收两种场景，并断言中间态不被误判。
+`;
+
+  it('given concept body with anchor when assessed then ok', async () => {
+    const reg = await createAssetTypeRegistry();
+    const typeDef = reg.get('concept') ?? undefined;
+    const res = assessCaptureQuality(CONCEPT_BODY, 'concept', {
+      title: '订单完成状态语义',
+      typeDef,
+    });
+    expect(res.reasons).toEqual([]);
+    expect(res.ok).toBe(true);
+  });
+
+  it('given concept body without code citation when assessed then rejected', async () => {
+    const reg = await createAssetTypeRegistry();
+    const typeDef = reg.get('concept') ?? undefined;
+    const body = `
+## 定义
+「订单完成」在本项目中指支付成功且全部子发货单签收，而不是接口返回成功。
+前端看到的「已完成」徽标只是派生展示，不代表订单聚合根已经进入终态。
+
+## 易混淆对象
+- 请求受理不等于业务完成：前者只代表请求进入队列。
+- 发货单签收不等于订单完成：拆单后必须全部子单签收才成立。
+
+## 状态与作用域
+状态作用域为订单聚合根；发货单拥有自己的签收状态，二者不能互相替代。
+退款中属于订单级中间态，不能按「未完成」处理；取消后不再接受签收推进。
+
+## 关键约束
+- 所有子发货单签收后才能把订单置为 completed，必须由状态机唯一出口写入。
+- 任何消费者不得自行拼接状态判断，需要消费方统一调用派生函数。
+
+## 验证入口
+- 单测覆盖拆单与部分签收两种场景，并断言中间态不被误判。
+`;
+    const res = assessCaptureQuality(body, 'concept', {
+      title: '订单完成状态语义',
+      typeDef,
+    });
+    expect(res.ok).toBe(false);
+    expect(res.reasons.some((r) => r.includes('代码锚点'))).toBe(true);
+  });
+
+  it('given concept scaffold headings when listing topics then none counted', () => {
+    const topics = listTopicHeadings(CONCEPT_BODY);
+    expect(topics).toEqual([]);
+  });
+
+  it('given concept body without 适用边界 when assessed then soft hint keeps ok', async () => {
+    const reg = await createAssetTypeRegistry();
+    const typeDef = reg.get('concept') ?? undefined;
+    const res = assessCaptureQuality(CONCEPT_BODY, 'concept', {
+      title: '订单完成状态语义',
+      typeDef,
+    });
+    expect(res.ok).toBe(true);
+    expect(res.hints.some((h) => h.includes('适用边界'))).toBe(true);
+  });
+
+  it('given structured applicability when assessed then boundary hint suppressed', async () => {
+    const reg = await createAssetTypeRegistry();
+    const typeDef = reg.get('concept') ?? undefined;
+    const res = assessCaptureQuality(CONCEPT_BODY, 'concept', {
+      title: '订单完成状态语义',
+      typeDef,
+      hasStructuredApplicability: true,
+    });
+    expect(res.ok).toBe(true);
+    expect(res.hints.some((h) => h.includes('适用边界'))).toBe(false);
+  });
+
+  it('given 适用边界 section when assessed then no boundary hint', async () => {
+    const reg = await createAssetTypeRegistry();
+    const typeDef = reg.get('concept') ?? undefined;
+    const body = `${CONCEPT_BODY}\n## 适用边界\n仅适用于拆单发货；旧版直邮订单不适用。\n`;
+    const res = assessCaptureQuality(body, 'concept', {
+      title: '订单完成状态语义',
+      typeDef,
+    });
+    expect(res.ok).toBe(true);
+    expect(res.hints.some((h) => h.includes('适用边界'))).toBe(false);
+  });
+});
+
 describe('scope helpers', () => {
   it('given broad body when listTopicHeadings then returns non-structural h2', () => {
     const topics = listTopicHeadings(BROAD_LIKE_015);
@@ -211,5 +321,31 @@ describe('scope helpers', () => {
 
   it('given component list when countComponentBlobs then counts engines', () => {
     expect(countComponentBlobs(BROAD_LIKE_015)).toBeGreaterThanOrEqual(4);
+  });
+
+  it('given incident scaffold when assessed then structural headings do not count as topics', async () => {
+    const body = [
+      '## 事件概述',
+      '2026-11-18 预算裁剪在线发布后 pack 输出异常膨胀，触发上游上下文超限。',
+      '## 时间线',
+      '10:00 发布；10:10 告警；10:40 回滚；11:20 定位裁剪顺序未固定。',
+      '## 影响面',
+      '召回接口 pack 输出平均字符数翻倍，部分客户端超时。',
+      '## 根因',
+      '裁剪顺序未固定，遇到超大 neighborhood 时先裁了 related 导致 focus 正文膨胀。',
+      '## 证据',
+      'audit 日志 pack.budget.usedChars 超出 maxChars，命令 `kmind pack --max-chars 500` 可复现。',
+      '## 关联经验',
+      '待沉淀经验卡（`links.derives_from` 指向本事件）。',
+      '## 验证方式',
+      '重跑 `kmind eval run` 确认 avgPackChars 回落且 futureLeakCount=0。',
+    ].join('\n');
+    expect(listTopicHeadings(body)).toEqual([]);
+    const reg = await createAssetTypeRegistry();
+    const res = assessCaptureQuality(body, 'incident', {
+      title: '2026-11-18 预算裁剪故障复盘',
+      typeDef: reg.get('incident') ?? undefined,
+    });
+    expect(res.ok).toBe(true);
   });
 });

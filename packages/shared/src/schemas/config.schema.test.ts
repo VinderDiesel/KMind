@@ -38,4 +38,29 @@ describe('KMindConfigSchema', () => {
       expect(result.data.schedule.evolutionScan).toBe(true);
     }
   });
+
+  it('given minimal config when parse then ingest defaults to draft off', () => {
+    const result = KMindConfigSchema.safeParse({
+      version: '0.1.0',
+      vaultPath: '/tmp/.kmind',
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.ingest.enabled).toBe(false);
+      expect(result.data.ingest.policy).toBe('draft');
+      expect(result.data.ingest.minMessages).toBe(4);
+      expect(result.data.ingest.maxPerRun).toBe(20);
+      expect(result.data.ingest.sources).toEqual([]);
+      expect(result.data.ingest.schedule).toBe('0 * * * *');
+    }
+  });
+
+  it('given illegal ingest.policy when parse then fails', () => {
+    const result = KMindConfigSchema.safeParse({
+      version: '0.1.0',
+      vaultPath: '/tmp/.kmind',
+      ingest: { policy: 'publish-all' },
+    });
+    expect(result.success).toBe(false);
+  });
 });

@@ -11,6 +11,8 @@ export const BUILTIN_KNOWLEDGE_TYPES = [
   'pitfall',
   'code_snippet',
   'process_spec',
+  'concept',
+  'incident',
 ] as const;
 
 export type BuiltinKnowledgeType = (typeof BUILTIN_KNOWLEDGE_TYPES)[number];
@@ -105,6 +107,19 @@ export type DecisionTrajectory = z.infer<typeof DecisionTrajectorySchema>;
 export const KnowledgeAssetIdSchema = z
   .string()
   .regex(KnowledgeAssetIdPattern);
+
+/**
+ * Structured applicability conditions (stored under `metadata.applicability`).
+ * Key premises must travel with the summary on recall (see pack detail=brief).
+ */
+export const ApplicabilitySchema = z.object({
+  condition: z.string().max(2000).optional(),
+  paths: z.array(z.string()).default([]),
+  versions: z.array(z.string()).default([]),
+  environments: z.array(z.string()).default([]),
+  excluded: z.array(z.string()).default([]),
+});
+export type Applicability = z.infer<typeof ApplicabilitySchema>;
 
 /** Stable citation into a codebase (pairs with Codegraph; not a full call graph). */
 export const CodeAnchorSchema = z.object({

@@ -8,8 +8,11 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import {
   createQueryEngine,
+  createScopedQueryEngine,
   createVault,
   resolveVaultRoot,
+  resolvePersonalVaultRoot,
+  PROJECT_VAULT_DIRNAME,
   SqliteStore,
   type QueryEngine,
   type Vault,
@@ -17,12 +20,14 @@ import {
 import type { KMindConfig } from '@kmind/shared';
 import { MCP_TOOLS } from './tools.js';
 import { handleToolCall } from './handlers.js';
-
 export interface McpRuntime {
   vault: Vault;
   store: SqliteStore;
   engine: QueryEngine;
   config: KMindConfig;
+  personalVaultPath?: string | null;
+  projectVaultPath?: string | null;
+  personalVaultAvailable: boolean;
 }
 
 export interface McpHttpOptions {
@@ -38,9 +43,28 @@ export interface McpHttpServer {
   close: () => Promise<void>;
 }
 
+async function tryPersonalHolder(): Promise<{
+  vault: Vault;
+  store: SqliteStore;
+  engine: QueryEngine;
+} | null> {
+  try {
+    const root = await resolvePersonalVaultRoot();
+    const vault = createVault(root);
+    if (!(await vault.exists())) return null;
+    const config = await vault.getConfig();
+    if (config.experience?.enabled === false) return null;
+    const store = new SqliteStore(vault.indexPath);
+    await store.migrate();
+    return { vault, store, engine: createQueryEngine(vault, store) };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Open vault + store + query engine for MCP.
- * Vault root: explicit → nearest `.kmind-knowledge/` → `~/.kmind`.
+ * When cwd has `.kmind-knowledge/`, fuse with personal vault for search/pack.
  */
 export async function createMcpRuntime(vaultRoot?: string): Promise<McpRuntime> {
   const root = await resolveVaultRoot({ explicit: vaultRoot });
@@ -50,9 +74,42 @@ export async function createMcpRuntime(vaultRoot?: string): Promise<McpRuntime> 
   }
   const store = new SqliteStore(vault.indexPath);
   await store.migrate();
-  const engine = createQueryEngine(vault, store);
   const config = await vault.getConfig();
-  return { vault, store, engine, config };
+
+  const isProject = root.split(/[/\\]/).includes(PROJECT_VAULT_DIRNAME);
+  const personal = isProject ? await tryPersonalHolder() : null;
+
+  let engine: QueryEngine;
+  if (isProject && personal) {
+    engine = createScopedQueryEngine({
+      project: {
+        vault,
+        engine: createQueryEngine(vault, store),
+        name: 'project',
+      },
+      personal: {
+        vault: personal.vault,
+        engine: personal.engine,
+        name: 'personal',
+      },
+      personalWeight: config.search?.personalWeight,
+      rrfK: config.search?.rrfK,
+      personalMaxRatio: config.search?.personalMaxRatio,
+      defaultScope: config.search?.scope ?? 'all',
+    });
+  } else {
+    engine = createQueryEngine(vault, store);
+  }
+
+  return {
+    vault,
+    store,
+    engine,
+    config,
+    projectVaultPath: isProject ? root : null,
+    personalVaultPath: personal?.vault.root ?? (isProject ? null : root),
+    personalVaultAvailable: Boolean(personal) || (!isProject && (await vault.exists())),
+  };
 }
 
 /**
@@ -81,6 +138,9 @@ export function createMcpSdkServer(runtime: McpRuntime): Server {
         engine: runtime.engine,
         store: runtime.store,
         autoApprove: runtime.config.mcp.autoApprove,
+        personalVaultPath: runtime.personalVaultPath,
+        projectVaultPath: runtime.projectVaultPath,
+        personalVaultAvailable: runtime.personalVaultAvailable,
       },
     );
   });
@@ -119,8 +179,7 @@ export async function startMcpHttpServer(
   });
 
   const addr = httpServer.address();
-  const boundPort =
-    addr && typeof addr === 'object' ? addr.port : port;
+  const boundPort = addr && typeof addr === 'object' ? addr.port : port;
 
   return {
     host,

@@ -64,6 +64,7 @@ describe('bootstrap wizard', () => {
       assetTypes: await createAssetTypeRegistry(vault.assetTypesDir),
       adapters: [],
       json: false,
+      vaultScope: 'project',
     };
     origWrite = process.stdout.write.bind(process.stdout);
   });
@@ -240,6 +241,7 @@ describe('bootstrap wizard', () => {
       cmdBootstrapWizard(ctx, {
         project: 'demo',
         repo: dir,
+        env: {},
         prompter: scripted({
           confirm: [false, false],
           text: [dir],
@@ -384,6 +386,7 @@ describe('bootstrap wizard', () => {
       cmdBootstrapWizard(ctx, {
         project: 'demo',
         repo: dir,
+        env: {},
         prompter: scripted({
           // llm?, review?, soft-confirm continue?
           confirm: [false, false, false],
@@ -395,8 +398,8 @@ describe('bootstrap wizard', () => {
 
     const wizard = result as Awaited<ReturnType<typeof cmdBootstrapWizard>>;
     expect(wizard.configured.wrote).toBe(false);
-    expect(out).toContain('present=false');
-    expect(out).toContain('export KMIND_LLM_API_KEY');
+    expect(out).toContain('禁止自动升知识');
+    expect(out).toContain('已取消；请先 export 密钥');
   });
 });
 

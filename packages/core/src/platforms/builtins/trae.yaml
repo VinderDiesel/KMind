@@ -1,0 +1,13 @@
+id: trae
+label: Trae
+docsUrl: https://www.trae.ai
+install:
+  kind: config-inject
+  # Global fallback (Trae CN desktop); project-level is the primary target.
+  mcpConfigPath: "~/.trae-cn/mcp.json"
+  projectMcpConfigPath: ".trae/mcp.json"
+  format: json
+  mcpKeyPath: ["mcpServers"]
+sessions: []
+verify:
+  command: ["trae", "--version"]

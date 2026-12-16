@@ -2,6 +2,9 @@
 
 **你的 AI 编程工具会忘记一切，KMind 不会。**
 
+kmind 是 Agent 的项目长期记忆与决策台账——冷启动与试错成本的第一止血点：
+**一次召回替代几十轮探索；一张坑卡省一段弯路。**
+
 Local-first, AI-native knowledge compounding system.  
 Unify Claude Code, Cursor, Qoder, Codex & Kiro sessions into a queryable knowledge graph via MCP.
 
@@ -15,10 +18,21 @@ Unify Claude Code, Cursor, Qoder, Codex & Kiro sessions into a queryable knowled
 把下面整段复制给你当前的 AI Agent，人只需在结束后 **Reload Window / 重启 Agent** 一次：
 
 ```text
-请在当前仓库根目录把 KMind 装好并接入本 IDE：若本机没有 `kmind` 命令，先 clone https://github.com/VinderDiesel/KMind.git，在该仓执行 `pnpm install && pnpm build`，确保 `~/.local/bin` 在 PATH；然后回到我当前业务仓根目录执行 `kmind setup --adapter <本IDE：cursor|kiro|claude-code|codex|qoder>`（可重复多个 `--adapter`），再 `kmind status` 确认 vault 指向 `.kmind-knowledge/` 且 MCP 已钉死；不要手动改 mcp.json；最后告诉我需要 Reload Window。之后写代码前先 `kmind_pack`/`kmind_search`，定案后 `kmind_capture_suggest`→`kmind_capture`，遵守仓库 AGENTS.md。
+请在当前仓库根目录把 KMind 装好并接入本 IDE：若本机没有 `kmind` 命令，先 clone https://github.com/VinderDiesel/KMind.git，在该仓执行 `pnpm install && pnpm build`，确保 `~/.local/bin` 在 PATH；然后回到我当前业务仓根目录执行 `kmind setup agent <本IDE：trae|cursor|qoder|claude-code|codex|kiro>`（一条命令完成 MCP 注入 + skills + AGENTS/CLAUDE 协议段 + doctor 自检；旧路径 `kmind setup --adapter <id>` 仍可用），再 `kmind status` 确认 vault 指向 `.kmind-knowledge/` 且 MCP 已钉死；不要手动改 mcp.json；最后告诉我需要 Reload Window。之后写代码前按 AGENTS.md 触发信号表先 `kmind_pack`（场景词、brief 一次），定案后 `kmind_capture_suggest`→`kmind_capture`。
 ```
 
 示例（Cursor）：把 `<本IDE：…>` 换成 `cursor`。Kiro 用 `kiro`。已装过 CLI 时可从 `kmind setup …` 起跑。
+
+### 三种接入方式
+
+| 方式 | 命令 | 适用 |
+|:---|:---|:---|
+| **Agent 一键接入（推荐）** | `kmind setup agent <id> [--all]` | MCP 配置 + skills + AGENTS/CLAUDE 协议段 + doctor round-trip 一次完成（`trae` / `cursor` / `qoder` / `claude-code` / `codex` / `kiro` / `openclaw` / `hermes` / `deepseek-harness` / `magpie` / `multica` / `orca`；trae、claude-code 走项目级 `.trae/mcp.json` / `.mcp.json`） |
+| Skills 市场 | `npx skills add kmind` | 只要 skill 指令（`kmind-memory` / `kmind-capture` / `kmind-code-bridge`），MCP 已有 |
+| 平台插件一键装 | `kmind plugin install <platform>` | 自动写 MCP 配置 + 技能目录 + 台账（同上 12 平台） |
+| 手写 MCP json | 平台配置 `mcpServers.kmind = { command: "kmind", args: ["mcp-serve"] }` | 其他 MCP 客户端或自定义 URL |
+
+各平台落盘路径、权限与风险见 [docs/PLATFORM_MATRIX.md](docs/PLATFORM_MATRIX.md)；接入后排查见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
 
 ---
 
@@ -70,9 +84,10 @@ Unify Claude Code, Cursor, Qoder, Codex & Kiro sessions into a queryable knowled
 | **MCP + Skills 原生** | `kmind setup` 一键写入 MCP + Skills；`kmind-capture` / `kmind-code-bridge` |
 | **团队项目 Vault** | `kmind setup`（git 仓内）→ `.kmind-knowledge/`；知识随 git 流动；hooks 自动 reindex |
 | **Bootstrap 知识初始化** | `bootstrap wizard` 一键向导；LLM 写卡 + autoReview 升知识（跳过则草稿默认搜不到）；coverage 验收 |
-| **九类知识资产** | problem / outcome / problem_solution / best_practice / architecture_design / tool_usage / pitfall / code_snippet / process_spec |
+| **九类知识资产** | problem / outcome / problem_solution / best_practice / architecture_design / tool_usage / pitfall / code_snippet / process_spec + `concept` / `incident`（事件/经验二元模型） |
 | **知识图谱 + 本体** | 实体 / 概念 / 关系；本体 Schema 可扩展；双图边界见 [ADR-003](docs/adr/003-dual-graph-boundary.md) |
-| **混合检索 + Context Pack** | 全文 + 结构化 + 图谱 + 向量；`kmind_pack` 主卡+邻域+锚点 |
+| **混合检索 + Context Pack** | 全文 + 结构化 + 图谱 + 向量；`kmind_pack` 主卡+邻域+锚点；披露预算 `--max-chars` 自动停止裁剪（只读） |
+| **失败归因 + 任务级评估** | `recall-feedback --cause` → `recall-stats.causeBreakdown` → evolution `feedback` 待办；`kmind eval run` 时间切分（防泄漏）+ 三层消融 |
 | **知识卡时效** | 默认检索隐藏废弃、过期、已被替代的卡；`--as-of` 看当时仍有效的卡；写入只给建议，不自动改旧卡 |
 | **Coverage 验收** | 整理某系统后必须 `kmind_coverage`；仅 `complete=true` 可宣称完整 |
 | **数据本地化** | Markdown + SQLite，零云端依赖；个人 `~/.kmind` 或项目 `.kmind-knowledge/` |
@@ -371,9 +386,11 @@ kmind evolution status
 | `kmind llm …` | LLM 配置：`status` / `set` / `test`（密钥只从环境变量读取） |
 | `kmind compile` | 将 raw 会话编译为知识资产（仍受 Session 双闸门约束） |
 | `kmind search <query>` | 混合检索。默认隐藏废弃、过期、已替代卡；`--include-stale` 看旧卡；`--as-of <iso>` 看当时；精确 id 仍返回并标失效 |
-| `kmind pack [query] --id <id>` | Context Pack（主卡+邻域+锚点）。查询选卡与 search 同一时效规则；精确 id 打开失效卡并提示 |
+| `kmind pack [query] --id <id>` | Context Pack（主卡+邻域+锚点）。查询选卡与 search 同一时效规则；精确 id 打开失效卡并提示；`--max-chars <n>` 披露预算（超预算自动停止裁剪，返回 `budget`） |
 | `kmind suggest-capture <content>` | 写入建议（不落库），含重复与 supersedes；确认后再 `kmind capture` |
-| `kmind capture <content>` | 手动捕获（`--related` / `--anchors` / `--bootstrap-task`） |
+| `kmind capture <content>` | 手动捕获（`--related` / `--anchors` / `--incident <ids>` / `--bootstrap-task`） |
+| `kmind recall-feedback --useful <bool>` | 记录召回反馈（`--cause missing_content\|wrong_mapping\|retrieval\|not_applied\|schema` / `--project`）；只写 `audit/` |
+| `kmind eval run --suite <file>` | 任务级评估（`frozen/current` 两视图 × `full/no_anchors/no_semantics/no_lessons` 消融），详见 [docs/EVAL.md](docs/EVAL.md) |
 | `kmind purge-sessions` | 删除 session 编译资产（保留 manual + raw） |
 | `kmind expiry …` | 过期卡：`list` / `deprecate` / `supersede` / `refresh` / `deprecate-all` |
 | `kmind lint` | 健康检查 |
@@ -430,6 +447,7 @@ kmind evolution status
 | `pitfall` | 重复踩坑 | Windows 下 MCP 路径解析异常 |
 | `code_snippet` | 可复用实现 | 指数退避重试 |
 | `process_spec` | 团队流程 | 提交前 lint + typecheck + 单测 |
+| `incident` | 一次性事件/故障复盘 | 线上事故时间线 + 根因（可复用教训另建 `pitfall` 等并用 `links.derives_from` 指向事件） |
 
 问题闭环：`solution -[:solves]-> problem`，`outcome -[:verifies]-> problem`；`kmind_problem_status` 看 open / addressed / verified。  
 类型注册与覆盖：[ADR-001](docs/adr/001-asset-type-registry.md)。
@@ -509,6 +527,13 @@ kmind ui
 
 覆盖：`KMIND_PERSONAL_VAULT` / `KMIND_HOME` / `--vault`。行业内置 `general`，可用 `taxonomy add-industry` 自增。
 
+**可迁移模式飞轮**（跨项目套路，详见 [docs/PATTERN_FLYWHEEL.md](docs/PATTERN_FLYWHEEL.md)）：
+
+1. `mine run` 出 draft（标题/正文须场景化，含「适用场景/适用边界」）
+2. `digest --show` 区分可迁移候选 vs 一次性改动
+3. `confirm-drafts`：缺场景节则拒升；通过后可按场景 `kmind pack` 召回
+4. 做开发计划前 Agent 必须 `kmind_pack`（场景词，非仓库名）→ 套用后 `recall-feedback`
+
 ```bash
 kmind experience init              # TTY 下交互引导 LLM/embedding/schedule（可逐项跳过）
 kmind experience sync init --remote git@github.com:you/kmind-personal.git
@@ -516,7 +541,7 @@ kmind experience sync init --remote git@github.com:you/kmind-personal.git
 kmind experience mine register --repo /path/to/your/project
 kmind experience mine run          # git 近30天+未提交；仅向导定义了自动 review 才会升为可检索知识
 kmind experience digest --show
-kmind experience confirm-drafts
+kmind experience confirm-drafts    # 可迁移类型缺「适用场景/边界」会 rejected
 kmind --personal schedule start --daemon
 ```
 
@@ -614,6 +639,7 @@ pnpm typecheck
 | [AGENTS.md](AGENTS.md) | Agent / 知识协议 + 编码铁律 |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | 架构与模块 |
 | [DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md) | 数据契约 |
+| [EVAL.md](docs/EVAL.md) | 任务级评估（时间切分 + 消融 + 防泄漏红线） |
 | [MCP_TOOLS.md](docs/MCP_TOOLS.md) | MCP 工具手册 |
 | [TRAINING.md](packages/freshness-judge/train/TRAINING.md) | 从零训练时效判定器（权重不进 git） |
 | [ADAPTER_GUIDE.md](docs/ADAPTER_GUIDE.md) | 适配器开发 |
@@ -640,4 +666,5 @@ pnpm typecheck
 - [x] Coverage / 锚点生存期（ADR-003：`broken_anchor_symbol` + pack `anchorImpact`）
 - [x] 知识卡时效：当前视图、`asOf`、写入建议、可热加载判定器
 - [x] 判定器从零训练：门槛通过后写入本地 `artifact/`，权重不进 git
+- [x] M5 闭环：pack 披露预算 / recall 失败归因（cause → stats → evolution feedback）/ incident 事件经验模型 / `kmind eval run` 评估基准
 - [ ] M4b：多实例联邦

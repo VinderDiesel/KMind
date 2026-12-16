@@ -23,6 +23,16 @@ function emptyCoverage(project: string): CoverageReport {
     issues: [],
     nextActions: [],
     summary: 'ok',
+    metrics: {
+      hubCount: 0,
+      detailCount: 0,
+      orphanCount: 0,
+      shallowCount: 0,
+      typeHistogram: {},
+      featureTreeDoneRatio: null,
+      bootstrapTasksDone: null,
+      bootstrapTasksTotal: null,
+    },
   };
 }
 

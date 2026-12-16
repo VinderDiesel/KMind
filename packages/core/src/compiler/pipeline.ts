@@ -258,6 +258,10 @@ class PipelineImpl implements CompilePipeline {
               hubIds,
               typeDef: assetTypes?.get(classified.type),
               strictTopic: vaultConfig.capture.strictTopic === true,
+              hasStructuredApplicability: Boolean(
+                candidate.metadataHint?.applicability &&
+                  typeof candidate.metadataHint.applicability === 'object',
+              ),
             },
           );
           if (!quality.ok) {

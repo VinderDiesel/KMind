@@ -87,6 +87,11 @@ const FALLBACK_RULES: Array<{
     patterns: [/best practice/i, /recommend/i, /最佳实践/],
     tags: ['practice'],
   },
+  {
+    type: 'concept',
+    patterns: [/术语/, /概念/, /字段含义/, /口径/, /状态机/, /语义/],
+    tags: ['concept'],
+  },
 ];
 
 /**

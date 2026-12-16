@@ -2,10 +2,11 @@
 name: kmind-code-bridge
 description: >-
   Routes between KMind (decisions/pitfalls/business knowledge) and Codegraph
-  (code structure). Use for requirement评估, 功能问答, 案例分析, 架构设计,
-  how code works, callers/blast radius, past decisions or 踩坑, or when capturing
-  architecture/code knowledge with symbols. Triggers: 需求评估, 功能问答, 案例,
-  架构设计, codegraph, 调用链, 影响面, 怎么实现, 以前怎么定, kmind + 代码, 符号锚点.
+  (code structure). Triggers: 新建表/新模块/写开发计划前查既有决策; 同一错误第二次
+  出现查坑; 需求评估 / 功能问答 / 案例分析 / 架构设计 / 排障 / 怎么实现 / 以前怎么定 /
+  有没有踩坑 / 最佳实践; 需要调用链、影响面 (blast radius)、符号在哪; 沉淀带代码锚点的
+  知识. Query words: scenario/symptom words, not repo or module names. NOT for:
+  单行修复、格式化、纯闲聊、本会话已 pack 过同一场景（alreadyRecalled 时复用结果）.
 ---
 
 # KMind ↔ Codegraph 桥接
@@ -22,6 +23,8 @@ description: >-
 无 `.codegraph/` 时：结构问题改用 Read/Grep；KMind 照常可用。不要替用户跑 `codegraph init`，可提示一句。
 
 团队仓若有 `.kmind-knowledge/`，MCP/CLI 自动用它（无需改 skill 参数）。
+
+**工具不可用时（三级兜底）**：MCP 工具缺失 → CLI 等价命令（`kmind pack "<场景词>" --detail brief` / `kmind search` / `kmind capture-suggest` / `kmind capture`）；CLI 也缺失 → 直读 `FEATURE_TREE.md` + `knowledge/` 并明示召回可能不全。同场景重复 pack 回执带 `alreadyRecalled` hint 时复用上次结果；空手回执带 `nextActions`，按其执行而不是回退盲搜。
 
 ## 场景 → 九类资产（召回时充分利用）
 

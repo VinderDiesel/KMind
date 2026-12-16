@@ -1,0 +1,21 @@
+{
+  "name": "io.github.VinderDiesel/kmind",
+  "version": "0.1.0",
+  "description": "Local-first shared memory layer for AI coding terminals: capture decisions/pitfalls into a vault, recall by scenario via MCP, and detect stale knowledge.",
+  "repository": {
+    "url": "https://github.com/VinderDiesel/KMind",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@kmind/cli",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "command": "kmind",
+      "args": ["mcp-serve"]
+    }
+  ]
+}

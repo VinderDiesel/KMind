@@ -1,0 +1,18 @@
+id: orca
+label: Orca
+versionRange: ">=0.1 <1.0"
+docsUrl: https://orca.style
+install:
+  kind: sidecar-only
+  mcpConfigPath: "~/Library/Application Support/Orca/mcp.json"
+  format: json
+  mcpKeyPath: ["mcpServers"]
+sessions:
+  # terminal-history stores PTY meta.json per session (cwd/startedAt);
+  # ingest parses it safely (no user message → filtered out) and the glob
+  # root doubles as the detect/doctor existence check.
+  - glob: "~/Library/Application Support/Orca/terminal-history/**/meta.json"
+    format: plain-jsonl
+    projectFrom: cwd
+verify:
+  command: ["orca", "--version"]

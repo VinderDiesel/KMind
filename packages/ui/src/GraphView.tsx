@@ -39,6 +39,11 @@ const TYPE_COLOR: Record<string, string> = {
 };
 
 const PROBLEM_COLOR = '#f0a060';
+/** Fusion vault palette (project vs personal) — used only in global/fusion mode. */
+const VAULT_COLOR = {
+  project: '#5eb0e8',
+  personal: '#c4a5f5',
+} as const;
 const NODE_REL_SIZE = 4.5;
 const glowTexCache = new Map<string, CanvasTexture>();
 const sphereGeoCache = new Map<string, SphereGeometry>();
@@ -78,6 +83,10 @@ export function GraphView({
     ForceGraphMethods<NodeObject<GraphNode>, GraphLink> | undefined
   >(undefined);
   const isGlobal = mode === 'global';
+  const vaultColored =
+    isGlobal &&
+    (Boolean(graph.vaults?.personal) ||
+      graph.nodes.some((n) => n.vault === 'personal'));
 
   const hopOf = useMemo(
     () => new Map(graph.nodes.map((n) => [n.id, n.hop])),
@@ -108,9 +117,9 @@ export function GraphView({
 
   const makeNode = useCallback(
     (n: NodeObject<GraphNode>): Object3D => {
-      return createGlowingNode(n as GraphNode, isGlobal);
+      return createGlowingNode(n as GraphNode, isGlobal, vaultColored);
     },
-    [isGlobal],
+    [isGlobal, vaultColored],
   );
 
   useEffect(() => {
@@ -166,9 +175,14 @@ export function GraphView({
             ? `\n⌘ ${node.codeAnchorCount} code anchors`
             : '';
         const hopLine = isGlobal ? node.type : `${node.type} · hop ${node.hop}`;
+        const vaultLine = vaultColored
+          ? `\n${node.vault === 'personal' ? '个人库' : '项目库'}${
+              node.alsoInPersonal ? ' · 亦在个人库' : ''
+            }`
+          : '';
         const problem =
           node.type === 'problem' ? '\n◆ open problem' : '';
-        return `${short}\n${hopLine}${
+        return `${short}\n${hopLine}${vaultLine}${
           node.hasHealthIssue ? '\n⚠ health' : ''
         }${problem}${anchors}`;
       }}
@@ -205,8 +219,12 @@ export function GraphView({
 }
 
 /** Build a core sphere + additive halo shell + soft bloom sprite. */
-function createGlowingNode(node: GraphNode, isGlobal: boolean): Object3D {
-  const hex = colorFor(node, isGlobal);
+function createGlowingNode(
+  node: GraphNode,
+  isGlobal: boolean,
+  vaultColored = false,
+): Object3D {
+  const hex = colorFor(node, isGlobal, vaultColored);
   const radius = radiusFor(node, isGlobal);
   const group = new Group();
 
@@ -264,10 +282,17 @@ function createGlowingNode(node: GraphNode, isGlobal: boolean): Object3D {
   return group;
 }
 
-function colorFor(node: GraphNode, isGlobal: boolean): string {
+function colorFor(
+  node: GraphNode,
+  isGlobal: boolean,
+  vaultColored = false,
+): string {
   if (node.hasHealthIssue) return '#f07178';
   if (node.type === 'problem') return PROBLEM_COLOR;
-  if (isGlobal) return TYPE_COLOR[node.type] ?? HOP_COLOR[2];
+  if (isGlobal) {
+    if (vaultColored && node.vault) return VAULT_COLOR[node.vault];
+    return TYPE_COLOR[node.type] ?? HOP_COLOR[2];
+  }
   if (node.hop === 0) return HOP_COLOR[0];
   if (node.hop === 1) return HOP_COLOR[1];
   return HOP_COLOR[2];

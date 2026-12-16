@@ -21,6 +21,8 @@ const TYPE_TO_CLASS: Record<string, string> = {
   pitfall: 'Pitfall',
   code_snippet: 'CodeSnippet',
   process_spec: 'ProcessSpec',
+  concept: 'Concept',
+  incident: 'Incident',
 };
 
 /**
@@ -39,6 +41,8 @@ export class OntologyRegistry {
     'Pitfall',
     'CodeSnippet',
     'ProcessSpec',
+    'Concept',
+    'Incident',
     'Entity',
   ]);
 

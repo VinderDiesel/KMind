@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createKnowledgeAsset, resetFactoryCounters } from '@kmind/shared';
 import { createVault } from '../storage/vault.js';
 import { SqliteStore } from '../storage/sqlite-store.js';
+import { appendRecallFeedback } from '../observability/recall-feedback.js';
 import {
   loadEvolutionQueue,
   runEvolutionScan,
@@ -107,5 +108,58 @@ describe('evolution queue', () => {
     const second = await runEvolutionScan(vault, store);
     const again = second.queue.items.find((i) => i.id === openId);
     expect(again?.status).toBe('done');
+  });
+
+  it('given caused recall feedback when scan then one feedback todo per group and ack preserved', async () => {
+    const vault = createVault(vaultRoot);
+    const now = new Date().toISOString();
+    await appendRecallFeedback(vault.auditDir, {
+      useful: false,
+      focusId: 'k-2026-11-18-001-aaaa',
+      query: '预算裁剪',
+      cause: 'missing_content',
+      project: 'demo',
+      timestamp: now,
+    });
+    await appendRecallFeedback(vault.auditDir, {
+      useful: false,
+      focusId: 'k-2026-11-18-002-bbbb',
+      query: '预算裁剪',
+      cause: 'missing_content',
+      project: 'demo',
+      timestamp: now,
+    });
+    // No-cause feedback must not create a todo.
+    await appendRecallFeedback(vault.auditDir, {
+      useful: true,
+      focusId: 'k-2026-11-18-003-cccc',
+      timestamp: now,
+    });
+
+    const first = await runEvolutionScan(vault, store);
+    const feedbackTodos = first.queue.items.filter(
+      (i) => i.source === 'feedback',
+    );
+    expect(feedbackTodos).toHaveLength(1);
+    const todo = feedbackTodos[0]!;
+    expect(todo.severity).toBe('high');
+    expect(todo.code).toBe('missing_content');
+    expect(todo.cause).toBe('missing_content');
+    expect(todo.project).toBe('demo');
+    expect(todo.message).toContain('×2');
+    expect(todo.message).toContain('k-2026-11-18-001-aaaa');
+    expect(todo.message).toContain('k-2026-11-18-002-bbbb');
+    expect(todo.nextAction).toContain('kmind capture --project demo');
+
+    await updateEvolutionTodoStatus(vault, todo.id, 'done');
+    const second = await runEvolutionScan(vault, store);
+    const again = second.queue.items.find((i) => i.id === todo.id);
+    expect(again?.status).toBe('done');
+  });
+
+  it('given no feedback when scan then zero feedback todos', async () => {
+    const vault = createVault(vaultRoot);
+    const { queue } = await runEvolutionScan(vault, store);
+    expect(queue.items.filter((i) => i.source === 'feedback')).toHaveLength(0);
   });
 });

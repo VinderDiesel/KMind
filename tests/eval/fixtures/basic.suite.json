@@ -1,0 +1,39 @@
+{
+  "version": "1",
+  "name": "basic",
+  "description": "M5 basic eval suite: 3 pre-cutoff cards (architecture / concept / pitfall) queried at frozen cutoff 2026-10-01.",
+  "cases": [
+    {
+      "id": "arch",
+      "query": "buildContextPack",
+      "asOf": "2026-10-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": ["k-2026-09-01-001"],
+      "expectedAnchors": [
+        "packages/core/src/query/context-pack.ts#buildContextPack"
+      ],
+      "tags": ["arch"],
+      "notes": "工程事实层：focus 应为架构卡且命中代码锚点"
+    },
+    {
+      "id": "semantic",
+      "query": "披露预算",
+      "asOf": "2026-10-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": ["k-2026-09-01-002"],
+      "expectedAnchors": [],
+      "tags": ["semantic"],
+      "notes": "项目语义层：focus 应为 concept 卡"
+    },
+    {
+      "id": "lesson",
+      "query": "预算裁剪",
+      "asOf": "2026-10-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": ["k-2026-09-01-003"],
+      "expectedAnchors": [],
+      "tags": ["lesson"],
+      "notes": "经验层：focus 应为 pitfall 卡"
+    }
+  ]
+}

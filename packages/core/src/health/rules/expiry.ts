@@ -5,6 +5,8 @@ export interface HealthIssue {
   severity: 'low' | 'medium' | 'high';
   assetId?: string;
   message: string;
+  /** Executable follow-up command, when a concrete next step exists. */
+  nextAction?: string;
 }
 
 /**

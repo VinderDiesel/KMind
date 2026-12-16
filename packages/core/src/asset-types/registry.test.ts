@@ -8,10 +8,32 @@ import { mergeAssetTypeDef } from './merge.js';
 import { loadBuiltinAssetTypes } from './loader.js';
 
 describe('AssetTypeRegistry', () => {
-  it('given builtins when load then nine enabled types', async () => {
+  it('given builtins when load then eleven enabled types', async () => {
     const reg = await createAssetTypeRegistry();
-    expect(reg.listEnabled()).toHaveLength(9);
+    expect(reg.listEnabled()).toHaveLength(11);
     expect(reg.isCapturable('problem')).toBe(true);
+    expect(reg.isCapturable('concept')).toBe(true);
+    expect(reg.isCapturable('incident')).toBe(true);
+    expect(() => reg.assertCapturable('incident')).not.toThrow();
+  });
+
+  it('given incident type when inspected then incident scaffold and classify patterns', async () => {
+    const reg = await createAssetTypeRegistry();
+    const incident = reg.get('incident');
+    expect(incident?.label).toBe('事件/故障');
+    expect(incident?.scaffold).toContain('## 时间线');
+    expect(incident?.scaffold).toContain('## 根因');
+    expect(incident?.ontologyClass).toBe('Incident');
+    expect(incident?.classifyPatterns).toContain('事故');
+  });
+
+  it('given concept type when inspected then semantic scaffold + code citation rule', async () => {
+    const reg = await createAssetTypeRegistry();
+    const concept = reg.get('concept');
+    expect(concept?.label).toBe('项目概念');
+    expect(concept?.scaffold).toContain('## 定义');
+    expect(concept?.scaffold).toContain('## 工程映射');
+    expect(concept?.rules).toEqual([{ requireCodeCitation: true }]);
   });
 
   it('given vault overlay enabled false when merge then type not capturable', async () => {

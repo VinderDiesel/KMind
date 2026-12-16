@@ -1,0 +1,11 @@
+id: kiro
+label: Kiro
+docsUrl: https://kiro.dev
+install:
+  kind: config-inject
+  mcpConfigPath: "~/.kiro/settings/mcp.json"
+  format: json
+  mcpKeyPath: ["mcpServers"]
+sessions: []
+verify:
+  command: ["kiro-cli", "--version"]

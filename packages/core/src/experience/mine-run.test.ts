@@ -9,7 +9,11 @@ import { SqliteStore } from '../storage/sqlite-store.js';
 import { OntologyRegistry } from '../ontology/ontology-registry.js';
 import { loadOntology } from '../ontology/ontology-loader.js';
 import { createAssetTypeRegistry } from '../asset-types/registry.js';
-import { registerMineRepo, runExperienceMine } from './mine-run.js';
+import {
+  discoverMineRepos,
+  registerMineRepo,
+  runExperienceMine,
+} from './mine-run.js';
 
 describe('mine-run', () => {
   let personalDir: string;
@@ -120,6 +124,21 @@ describe('mine-run', () => {
       limit: 100,
     });
     expect(assets.some((a) => a.status === 'reviewed')).toBe(true);
+  });
+
+  it('given nested repo with project vault when discover then lists absolute path', async () => {
+    const scanRoot = mkdtempSync(path.join(tmpdir(), 'kmind-scan-'));
+    const nested = path.join(scanRoot, 'apps', 'svc');
+    mkdirSync(nested, { recursive: true });
+    git(nested, ['init', '-b', 'main']);
+    const vaultDir = path.join(nested, '.kmind-knowledge');
+    mkdirSync(vaultDir, { recursive: true });
+    writeFileSync(path.join(vaultDir, 'config.yaml'), 'version: "0.1.0"\n', 'utf8');
+
+    const found = await discoverMineRepos({ root: scanRoot, depth: 4 });
+    expect(found).toContain(path.resolve(nested));
+
+    rmSync(scanRoot, { recursive: true, force: true });
   });
 });
 

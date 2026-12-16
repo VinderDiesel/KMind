@@ -1,8 +1,11 @@
+import path from 'node:path';
+import { promises as fs } from 'node:fs';
 import type { KnowledgeAsset } from '@kmind/shared';
 import { KnowledgeAssetIdPattern, KMindError } from '@kmind/shared';
 import { appendFreshnessAudit } from '../observability/freshness-audit.js';
 import type { MarkdownStore } from '../storage/markdown-store.js';
 import type { SqliteStore } from '../storage/sqlite-store.js';
+import { findDependents } from './dependents.js';
 
 export type RetireAction = 'list' | 'deprecate' | 'supersede' | 'refresh';
 
@@ -20,6 +23,10 @@ export interface RetireExpiredResult {
   dryRun: boolean;
   matched: ExpiredAssetBrief[];
   updated: string[];
+  /** Downstream cards that cite the superseded target (to be re-reviewed). */
+  affected?: Array<{ id: string; title: string }>;
+  /** Path of the supersede receipt written under audit/. */
+  auditFile?: string;
   message: string;
 }
 
@@ -251,6 +258,9 @@ async function applySupersede(
     links.push({ id: oldAsset.id, relation: 'supersedes' });
   }
   const related = [...new Set([...(replacement.related ?? []), oldAsset.id])];
+  const dependents = await findDependents(options.store, oldAsset.id);
+  const affected = dependents.map((d) => ({ id: d.id, title: d.title }));
+  let auditFile: string | undefined;
 
   if (!dryRun) {
     const now = options.now ?? new Date();
@@ -268,6 +278,27 @@ async function applySupersede(
       candidateId: oldAsset.id,
       replacementId: replacement.id,
     });
+    if (options.auditDir) {
+      const day = now.toISOString().slice(0, 10).replace(/-/g, '');
+      auditFile = path.join(options.auditDir, `supersede-${day}.json`);
+      await fs.mkdir(options.auditDir, { recursive: true });
+      await fs.writeFile(
+        auditFile,
+        `${JSON.stringify(
+          {
+            action: 'supersede',
+            oldId: oldAsset.id,
+            by: replacement.id,
+            project: oldAsset.project,
+            at: now.toISOString(),
+            affected,
+          },
+          null,
+          2,
+        )}\n`,
+        'utf8',
+      );
+    }
   }
 
   return {
@@ -275,9 +306,11 @@ async function applySupersede(
     dryRun,
     matched: [toBrief(oldAsset)],
     updated: [oldAsset.id, replacement.id],
+    affected,
+    ...(auditFile ? { auditFile } : {}),
     message: dryRun
-      ? `dry-run：${by} supersedes ${oldAsset.id}，并 deprecate 旧卡`
-      : `已让 ${by} supersedes ${oldAsset.id}，旧卡已 deprecate`,
+      ? `dry-run：${by} supersedes ${oldAsset.id}，并 deprecate 旧卡（下游待复核 ${affected.length} 张）`
+      : `已让 ${by} supersedes ${oldAsset.id}，旧卡已 deprecate（下游待复核 ${affected.length} 张）`,
   };
 }
 

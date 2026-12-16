@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 import { Command } from 'commander';
-import { KMindError } from '@kmind/shared';
+import {
+  KMindError,
+  IngestSourceSchema,
+  IngestPolicyEnum,
+} from '@kmind/shared';
 import { resolveContext } from './context.js';
 import { fail } from './exit.js';
 import { cmdInit } from './commands/init.js';
@@ -17,10 +21,18 @@ import {
   cmdCapturePropose,
 } from './commands/capture-propose.js';
 import { cmdLint } from './commands/lint.js';
+import { cmdOntologySync } from './commands/ontology.js';
 import { cmdExport } from './commands/export.js';
 import { cmdImport } from './commands/import.js';
 import { cmdMcpServe } from './commands/mcp-serve.js';
 import { cmdAdaptersInstall, cmdAdaptersList } from './commands/adapters.js';
+import {
+  cmdPluginDoctor,
+  cmdPluginInstall,
+  cmdPluginList,
+  cmdPluginUninstall,
+} from './commands/plugin.js';
+import { cmdSetupAgent } from './commands/setup-agent.js';
 import { cmdSkillsInstall, cmdSkillsList } from './commands/skills.js';
 import { cmdHook } from './commands/hook.js';
 import { cmdReindex } from './commands/reindex.js';
@@ -29,7 +41,9 @@ import { cmdPurgeSessions } from './commands/purge-sessions.js';
 import { cmdExpiry } from './commands/expiry.js';
 import { cmdCoverage } from './commands/coverage.js';
 import { cmdRecallStats } from './commands/recall-stats.js';
+import { cmdDoctor } from './commands/doctor.js';
 import { cmdRecallFeedback } from './commands/recall-feedback.js';
+import { cmdEvalRun } from './commands/eval.js';
 import {
   cmdBootstrapApplyTree,
   cmdBootstrapDelegate,
@@ -52,6 +66,9 @@ import {
 } from './commands/llm-interactive.js';
 import {
   cmdScheduleList,
+  cmdScheduleRegistryInstall,
+  cmdScheduleRegistryList,
+  cmdScheduleRegistryUninstall,
   cmdScheduleRun,
   cmdScheduleSet,
   cmdScheduleStart,
@@ -59,6 +76,15 @@ import {
   cmdScheduleStop,
   cmdScheduleUnset,
 } from './commands/schedule.js';
+import {
+  cmdDaemonInstall,
+  cmdDaemonStart,
+  cmdDaemonStatus,
+  cmdDaemonStop,
+  cmdDaemonUninstall,
+} from './commands/daemon.js';
+import { cmdIngest } from './commands/ingest.js';
+import { cmdTraceDsh } from './commands/trace-dsh.js';
 import {
   cmdEvolutionAck,
   cmdEvolutionScan,
@@ -73,6 +99,7 @@ import {
   cmdExperienceInit,
   cmdExperienceMigrateLayout,
   cmdExperienceMine,
+  cmdExperienceMineDiscover,
   cmdExperienceReview,
   cmdExperienceSync,
   cmdExperienceTaxonomy,
@@ -99,7 +126,20 @@ program
     'Create .kmind-knowledge/ in the git repo (team share) + FEATURE_TREE + AGENTS + hooks',
     false,
   )
-  .action(async (cmdOpts: { project?: boolean }) => {
+  .option(
+    '--no-link-experience',
+    'Do not register this repo in personal vault experience.mine.repos',
+    false,
+  )
+  .option(
+    '--organize <mode>',
+    'Project vault organize.mode: off | proposals | auto',
+  )
+  .action(async (cmdOpts: {
+    project?: boolean;
+    linkExperience?: boolean;
+    organize?: string;
+  }) => {
     const opts = program.opts<{ json?: boolean; vault?: string }>();
     try {
       const ctx = await resolveContext({
@@ -107,14 +147,19 @@ program
         json: opts.json,
         allowMissing: true,
       });
-      await cmdInit(ctx, { project: cmdOpts.project });
+      const organizeMode = parseOrganizeInitMode(cmdOpts.organize);
+      await cmdInit(ctx, {
+        project: cmdOpts.project,
+        linkExperience: cmdOpts.linkExperience !== false,
+        ...(organizeMode ? { organizeMode } : {}),
+      });
       ctx.store.close();
     } catch (err) {
       fail(err, opts.json);
     }
   });
 
-program
+const setupCmd = program
   .command('setup')
   .description(
     'One-shot setup: init vault + install MCP/skills (git repo → project vault)',
@@ -152,6 +197,47 @@ program
           personal: cmdOpts.personal,
           adapters: cmdOpts.adapter,
           vault: opts.vault,
+        });
+        ctx.store.close();
+      } catch (err) {
+        fail(err, opts.json);
+      }
+    },
+  );
+
+setupCmd
+  .command('agent')
+  .description(
+    'Install MCP config + skills + AGENTS/CLAUDE protocol section for coding agents ' +
+      '(trae | cursor | qoder | claude-code | codex | kiro | …)',
+  )
+  .argument('[ids...]', 'One or more platform ids')
+  .option('--all', 'Set up every detected platform', false)
+  .option('--dry-run', 'Report actions without writing files', false)
+  .option(
+    '--project-path <dir>',
+    'Repo root for project-level MCP config + rules (default: cwd)',
+  )
+  .option('--no-roundtrip', 'Skip the stdio MCP round-trip self check')
+  .action(
+    async (
+      ids: string[],
+      cmdOpts: {
+        all?: boolean;
+        dryRun?: boolean;
+        projectPath?: string;
+        roundtrip?: boolean;
+      },
+    ) => {
+      const opts = program.opts<{ json?: boolean; vault?: string }>();
+      try {
+        const ctx = await withVaultOrPrompt(opts);
+        await cmdSetupAgent(ctx, {
+          ids,
+          all: cmdOpts.all,
+          dryRun: cmdOpts.dryRun,
+          projectPath: cmdOpts.projectPath,
+          noRoundtrip: cmdOpts.roundtrip === false,
         });
         ctx.store.close();
       } catch (err) {
@@ -460,12 +546,14 @@ program
 program
   .command('search')
   .description(
-    'Hybrid search. Hides deprecated, expired, and superseded cards unless --include-stale',
+    'Hybrid search (project+personal by default). Hides deprecated/expired/superseded unless --include-stale',
   )
   .argument('<query>', 'Search query')
   .option('--type <t>', 'Knowledge type filter')
   .option('--limit <n>', 'Max results', '10')
-  .option('--project <name>', 'Project filter')
+  .option('--project <name>', 'Project filter (project vault only)')
+  .option('--scope <s>', 'all | project | personal (default: config.search.scope or all)')
+  .option('--no-experience', 'Do not consult personal experience vault')
   .option('--include-stale', 'Include deprecated, expired, and superseded cards')
   .option('--as-of <iso>', 'Historical view at an ISO datetime')
   .action(async (query, cmdOpts) => {
@@ -478,8 +566,12 @@ program
         project: cmdOpts.project,
         includeStale: Boolean(cmdOpts.includeStale),
         asOf: cmdOpts.asOf,
+        scope: cmdOpts.scope,
+        noExperience: Boolean(cmdOpts.noExperience),
+        vault: opts.vault,
       });
       ctx.store.close();
+      // scoped engines open extra stores; GC on process exit is fine for CLI
     } catch (err) {
       fail(err, opts.json);
     }
@@ -488,14 +580,25 @@ program
 program
   .command('pack')
   .description(
-    'Context Pack: focus + neighborhood + anchors (ADR-002). Query uses the same freshness filter as search',
+    'Context Pack: focus + neighborhood + anchors (ADR-002). Default dual-vault (project+personal)',
   )
   .argument('[query]', 'Search query (optional if --id)')
   .option('--id <id>', 'Exact asset id (k-YYYY-MM-DD-NNN)')
   .option('--type <t>', 'Type filter when resolving via search')
-  .option('--project <name>', 'Project filter')
+  .option('--project <name>', 'Project filter (project vault only)')
+  .option('--scope <s>', 'all | project | personal (default: config.search.scope or all)')
+  .option('--no-experience', 'Do not consult personal experience vault')
   .option('--depth <n>', 'Ego hop depth (1-3)', '1')
   .option('--neighbor-cap <n>', 'Max neighborhood nodes', '24')
+  .option(
+    '--detail <tier>',
+    'Progressive disclosure: brief | standard | full',
+    'standard',
+  )
+  .option(
+    '--max-chars <n>',
+    'Total serialized pack char budget (default by detail: brief 4000, standard 12000, full 48000)',
+  )
   .option('--include-stale', 'Keep stale cards when resolving by query')
   .option('--as-of <iso>', 'Historical view at an ISO datetime')
   .action(async (query, cmdOpts) => {
@@ -509,8 +612,13 @@ program
         project: cmdOpts.project,
         depth: Number(cmdOpts.depth),
         neighborCap: Number(cmdOpts.neighborCap),
+        detail: cmdOpts.detail,
+        maxChars: cmdOpts.maxChars,
         includeStale: Boolean(cmdOpts.includeStale),
         asOf: cmdOpts.asOf,
+        scope: cmdOpts.scope,
+        noExperience: Boolean(cmdOpts.noExperience),
+        vault: opts.vault,
       });
       ctx.store.close();
     } catch (err) {
@@ -570,8 +678,28 @@ program
     'Typed links JSON, e.g. \'[{"id":"k-…-001","relation":"solves"}]\'',
   )
   .option(
+    '--incident <ids>',
+    'Comma-separated incident asset ids -> links derives_from (lesson → incident)',
+  )
+  .option(
     '--bootstrap-task <id>',
     'After successful capture, mark DigTask done in bootstrap progress',
+  )
+  .option(
+    '--applies-to <paths>',
+    'Comma-separated paths -> metadata.applicability.paths',
+  )
+  .option(
+    '--version-range <versions>',
+    'Comma-separated versions -> metadata.applicability.versions',
+  )
+  .option(
+    '--excluded <scopes>',
+    'Comma-separated excluded scopes -> metadata.applicability.excluded',
+  )
+  .option(
+    '--applicability <json>',
+    'Full applicability JSON {condition,paths,versions,environments,excluded}',
   )
   .action(async (content, cmdOpts) => {
     const opts = program.opts<{ json?: boolean; vault?: string }>();
@@ -692,6 +820,29 @@ program
     }
   });
 
+program
+  .command('ontology')
+  .description('Vault ontology: sync builtin classes / type values (idempotent)')
+  .argument('<action>', 'sync')
+  .action(async (action) => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      if (String(action) !== 'sync') {
+        throw new KMindError('Unknown ontology action', {
+          category: 'CONFIG_ERROR',
+          severity: 'medium',
+          retryable: false,
+          suggestion: 'Use `kmind ontology sync`',
+        });
+      }
+      const ctx = await withVaultOrPrompt(opts);
+      await cmdOntologySync(ctx);
+      ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
+
 for (const name of ['coverage', 'quality'] as const) {
   program
     .command(name)
@@ -726,14 +877,38 @@ program
   )
   .option('--project <name>', 'Optional project filter')
   .option('--window-hours <n>', 'Lookback hours (1–168)', '24')
-  .action(async (cmdOpts: { project?: string; windowHours?: string }) => {
+  .option('--report', 'Render P1-6 value report (dup rate, empty-query gaps)', false)
+  .action(
+    async (cmdOpts: {
+      project?: string;
+      windowHours?: string;
+      report?: boolean;
+    }) => {
+      const opts = program.opts<{ json?: boolean; vault?: string }>();
+      try {
+        const ctx = await withVaultOrPrompt(opts);
+        await cmdRecallStats(ctx, {
+          project: cmdOpts.project,
+          windowHours: Number(cmdOpts.windowHours),
+          report: cmdOpts.report,
+        });
+        ctx.store.close();
+      } catch (err) {
+        fail(err, opts.json);
+      }
+    },
+  );
+
+program
+  .command('doctor')
+  .description(
+    'Dual-vault readiness: personal vault, mine repos, schedules, daemon, recall, evolution open',
+  )
+  .action(async () => {
     const opts = program.opts<{ json?: boolean; vault?: string }>();
     try {
-      const ctx = await withVaultOrPrompt(opts);
-      await cmdRecallStats(ctx, {
-        project: cmdOpts.project,
-        windowHours: Number(cmdOpts.windowHours),
-      });
+      const ctx = await resolveContext({ vault: opts.vault, json: opts.json });
+      await cmdDoctor(ctx);
       ctx.store.close();
     } catch (err) {
       fail(err, opts.json);
@@ -749,18 +924,43 @@ program
   .option('--focus-id <id>', 'Pack focus asset id')
   .option('--query <q>', 'Original query string')
   .option('--note <text>', 'Optional short note')
+  .option(
+    '--cause <cause>',
+    'Attribution cause: missing_content | wrong_mapping | retrieval | not_applied | schema',
+  )
+  .option('--project <name>', 'Project scope for attribution grouping')
+  .option('--applied <bool>', 'true|false — whether recall changed a decision/output')
+  .option('--changed <paths>', 'Comma-separated changed files')
+  .option('--decision <text>', 'Short description of the decision changed')
   .action(
     async (cmdOpts: {
       useful: string;
       focusId?: string;
       query?: string;
       note?: string;
+      cause?: string;
+      project?: string;
+      applied?: string;
+      changed?: string;
+      decision?: string;
     }) => {
       const opts = program.opts<{ json?: boolean; vault?: string }>();
       const usefulRaw = String(cmdOpts.useful).trim().toLowerCase();
       if (usefulRaw !== 'true' && usefulRaw !== 'false') {
         fail(new Error('--useful must be true|false'), opts.json);
       }
+      let applied: boolean | undefined;
+      if (cmdOpts.applied !== undefined) {
+        const appliedRaw = String(cmdOpts.applied).trim().toLowerCase();
+        if (appliedRaw !== 'true' && appliedRaw !== 'false') {
+          fail(new Error('--applied must be true|false'), opts.json);
+        }
+        applied = appliedRaw === 'true';
+      }
+      const changed = (cmdOpts.changed ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
       try {
         const ctx = await withVaultOrPrompt(opts);
         await cmdRecallFeedback(ctx, {
@@ -768,6 +968,11 @@ program
           focusId: cmdOpts.focusId,
           query: cmdOpts.query,
           note: cmdOpts.note,
+          cause: cmdOpts.cause,
+          project: cmdOpts.project,
+          applied,
+          changed,
+          decision: cmdOpts.decision,
         });
         ctx.store.close();
       } catch (err) {
@@ -894,7 +1099,80 @@ const schedule = program
 
 schedule
   .command('list')
-  .description('List adapter schedules and last runs')
+  .description('List cross-vault schedule registry (~/.kmind/schedules.yaml)')
+  .action(async () => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      const ctx = await withVaultOrPrompt(opts);
+      await cmdScheduleRegistryList(ctx);
+      ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
+
+schedule
+  .command('install')
+  .description(
+    'Register vault jobs in machine-local schedules.yaml (dedupe by vault path)',
+  )
+  .option('--vault <path|project|personal>', 'Vault root or alias')
+  .requiredOption(
+    '--jobs <id>',
+    'Job id (repeatable): organize | experience_mine | experience_digest | ingest',
+    (value: string, prev: string[]) => {
+      prev.push(value);
+      return prev;
+    },
+    [] as string[],
+  )
+  .action(async (cmdOpts: { vault?: string; jobs: string[] }) => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      const ctx = await withVaultOrPrompt(opts);
+      await cmdScheduleRegistryInstall(ctx, {
+        vault: cmdOpts.vault ?? opts.vault,
+        jobs: cmdOpts.jobs as import('@kmind/core').ScheduleJobId[],
+      });
+      ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
+
+schedule
+  .command('uninstall')
+  .description('Remove vault jobs from schedules.yaml (omit --jobs to drop entry)')
+  .option('--vault <path|project|personal>', 'Vault root or alias')
+  .option(
+    '--jobs <id>',
+    'Job id to remove (repeatable); default removes entire entry',
+    (value: string, prev: string[]) => {
+      prev.push(value);
+      return prev;
+    },
+    [] as string[],
+  )
+  .action(async (cmdOpts: { vault?: string; jobs: string[] }) => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      const ctx = await withVaultOrPrompt(opts);
+      await cmdScheduleRegistryUninstall(ctx, {
+        vault: cmdOpts.vault ?? opts.vault,
+        jobs:
+          cmdOpts.jobs.length > 0
+            ? (cmdOpts.jobs as import('@kmind/core').ScheduleJobId[])
+            : undefined,
+      });
+      ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
+
+schedule
+  .command('adapters')
+  .description('List per-adapter cron schedules and last runs for the active vault')
   .action(async () => {
     const opts = program.opts<{ json?: boolean; vault?: string }>();
     try {
@@ -1005,6 +1283,101 @@ schedule
     }
   });
 
+const daemon = program
+  .command('daemon')
+  .description('Cross-vault schedule daemon (reads ~/.kmind/schedules.yaml)');
+
+daemon
+  .command('start')
+  .description('Run daemon loop for all registry entries (foreground)')
+  .option('--detach', 'Background process; print pid', false)
+  .action(async (cmdOpts: { detach?: boolean }) => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      const ctx = await resolveContext({
+        vault: opts.vault,
+        json: opts.json,
+        allowMissing: true,
+      });
+      await cmdDaemonStart(ctx, { detach: Boolean(cmdOpts.detach) });
+      if (cmdOpts.detach) ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
+
+daemon
+  .command('stop')
+  .description('Stop cross-vault daemon')
+  .action(async () => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      const ctx = await resolveContext({
+        vault: opts.vault,
+        json: opts.json,
+        allowMissing: true,
+      });
+      await cmdDaemonStop(ctx);
+      ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
+
+daemon
+  .command('status')
+  .description('Registry entries + cross-vault daemon PID')
+  .action(async () => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      const ctx = await resolveContext({
+        vault: opts.vault,
+        json: opts.json,
+        allowMissing: true,
+      });
+      await cmdDaemonStatus(ctx);
+      ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
+
+daemon
+  .command('install')
+  .description('Install OS service (macOS LaunchAgent / Linux systemd user unit)')
+  .action(async () => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      const ctx = await resolveContext({
+        vault: opts.vault,
+        json: opts.json,
+        allowMissing: true,
+      });
+      await cmdDaemonInstall(ctx);
+      ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
+
+daemon
+  .command('uninstall')
+  .description('Remove OS service definition')
+  .action(async () => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      const ctx = await resolveContext({
+        vault: opts.vault,
+        json: opts.json,
+        allowMissing: true,
+      });
+      await cmdDaemonUninstall(ctx);
+      ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
+
 const evolution = program
   .command('evolution')
   .description(
@@ -1067,7 +1440,214 @@ evolution
     }
   });
 
-const adapters = program.command('adapters').description('Manage terminal adapters');
+const plugin = program
+  .command('plugin')
+  .description('Install KMind into multi-agent platforms (shared memory layer)');
+
+program
+  .command('ingest')
+  .description('Ingest platform session transcripts into raw/ + candidate proposals')
+  .option('--dry-run', 'Compute report without writing any files', false)
+  .option('--policy <off|draft|auto>', 'Override policy for this run (default: config)')
+  .option('--sources <json>', 'JSON array of {platform,glob,format} sources (default: config)')
+  .action(async (cmdOpts: { dryRun?: boolean; policy?: string; sources?: string }) => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      const ctx = await withVaultOrPrompt(opts);
+      let sources: import('@kmind/shared').IngestSource[] | undefined;
+      if (cmdOpts.sources) {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(cmdOpts.sources);
+        } catch {
+          throw new KMindError('--sources must be a JSON array of {platform,glob,format}', {
+            category: 'CONFIG_ERROR',
+            severity: 'high',
+            retryable: false,
+            suggestion: 'Example: [{"platform":"openclaw","glob":"~/.openclaw/sessions/**/*.jsonl","format":"plain-jsonl"}]',
+          });
+        }
+        const checked = IngestSourceSchema.array().safeParse(parsed);
+        if (!checked.success) {
+          throw new KMindError(
+            `--sources failed validation: ${checked.error.issues
+              .map((i) => `${i.path.join('.')}: ${i.message}`)
+              .join('; ')}`,
+            {
+              category: 'CONFIG_ERROR',
+              severity: 'high',
+              retryable: false,
+              suggestion: 'Each source needs platform, glob and format strings',
+            },
+          );
+        }
+        sources = checked.data;
+      }
+      if (cmdOpts.policy) {
+        const policyCheck = IngestPolicyEnum.safeParse(cmdOpts.policy);
+        if (!policyCheck.success) {
+          throw new KMindError(`--policy must be one of off|draft|auto (got ${cmdOpts.policy})`, {
+            category: 'CONFIG_ERROR',
+            severity: 'high',
+            retryable: false,
+            suggestion: 'Use --policy off | draft | auto',
+          });
+        }
+      }
+      await cmdIngest(ctx, {
+        dryRun: cmdOpts.dryRun,
+        policy: cmdOpts.policy,
+        sources,
+      });
+      ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
+
+const trace = program
+  .command('trace')
+  .description('Analyze ingested agent traces for kmind effectiveness');
+
+trace
+  .command('dsh')
+  .description('Summarize deepseek-harness session traces (kmind usage vs explore churn)')
+  .option('--limit <n>', 'Max sessions shown, newest first by endedAt', '20')
+  .option('--json', 'Machine-readable JSON output', false)
+  .action(async (cmdOpts: { limit?: string; json?: boolean }) => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    const json = opts.json || cmdOpts.json;
+    try {
+      const ctx = await withVaultOrPrompt({ ...opts, json });
+      await cmdTraceDsh(ctx, { limit: Number(cmdOpts.limit), json });
+      ctx.store.close();
+    } catch (err) {
+      fail(err, json);
+    }
+  });
+
+plugin
+  .command('list')
+  .description('List platforms (builtin + ~/.kmind/platforms) with health')
+  .action(async () => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      const ctx = await resolveContext({
+        vault: opts.vault,
+        json: opts.json,
+        allowMissing: true,
+      });
+      await cmdPluginList(ctx);
+      ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
+
+plugin
+  .command('install')
+  .description('Merge MCP config + copy skills for a platform descriptor')
+  .argument('<id>', 'Platform id (openclaw | hermes | deepseek-harness | …)')
+  .option('--dry-run', 'Report actions without writing files', false)
+  .option('--http', 'Register MCP over HTTP :7822 instead of stdio', false)
+  .option('--skip-skills', 'Only write MCP config', false)
+  .option('--profile <name>', 'Target profile for profile-scoped platforms (dsh)', 'desktop')
+  .option(
+    '--project-path <dir>',
+    'Repo root for project-level MCP config (default: none; use inside target repo)',
+  )
+  .action(
+    async (
+      id: string,
+      cmdOpts: {
+        dryRun?: boolean;
+        http?: boolean;
+        skipSkills?: boolean;
+        profile?: string;
+        projectPath?: string;
+      },
+    ) => {
+      const opts = program.opts<{ json?: boolean; vault?: string }>();
+      try {
+        const ctx = await resolveContext({
+          vault: opts.vault,
+          json: opts.json,
+          allowMissing: true,
+        });
+        await cmdPluginInstall(ctx, id, {
+          dryRun: cmdOpts.dryRun,
+          http: cmdOpts.http,
+          skipSkills: cmdOpts.skipSkills,
+          profile: cmdOpts.profile,
+          projectPath: cmdOpts.projectPath,
+        });
+        ctx.store.close();
+      } catch (err) {
+        fail(err, opts.json);
+      }
+    },
+  );
+
+plugin
+  .command('doctor')
+  .description('Validate MCP config, skills, sessions path, optional /health')
+  .argument('<id>', 'Platform id')
+  .option('--http', 'Also probe http://127.0.0.1:7822/health', false)
+  .option('--profile <name>', 'Target profile for profile-scoped platforms (dsh)', 'desktop')
+  .option('--project-path <dir>', 'Also check project-level MCP config under this repo root')
+  .option('--no-roundtrip', 'Skip the stdio MCP round-trip self check')
+  .action(
+    async (
+      id: string,
+      cmdOpts: {
+        http?: boolean;
+        profile?: string;
+        projectPath?: string;
+        roundtrip?: boolean;
+      },
+    ) => {
+      const opts = program.opts<{ json?: boolean; vault?: string }>();
+      try {
+        const ctx = await resolveContext({
+          vault: opts.vault,
+          json: opts.json,
+          allowMissing: true,
+        });
+        await cmdPluginDoctor(ctx, id, {
+          probeHttp: cmdOpts.http,
+          profile: cmdOpts.profile,
+          projectPath: cmdOpts.projectPath,
+          noRoundtrip: cmdOpts.roundtrip === false,
+        });
+      ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
+
+plugin
+  .command('uninstall')
+  .description('Remove only keys/skills recorded in ~/.kmind/plugins.json')
+  .argument('<id>', 'Platform id')
+  .option('--dry-run', 'Report actions without writing files', false)
+  .action(async (id: string, cmdOpts: { dryRun?: boolean }) => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      const ctx = await resolveContext({
+        vault: opts.vault,
+        json: opts.json,
+        allowMissing: true,
+      });
+      await cmdPluginUninstall(ctx, id, { dryRun: cmdOpts.dryRun });
+      ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
+
+const adapters = program
+  .command('adapters')
+  .description('Manage terminal adapters');
 
 adapters
   .command('list')
@@ -1710,6 +2290,30 @@ experience
       }
     });
   mine
+    .command('discover')
+    .description(
+      'Find git repos with .kmind-knowledge under --root (use --register to save)',
+    )
+    .option('--root <path>', 'Scan root directory')
+    .option('--depth <n>', 'Max directory depth', '4')
+    .option('--register', 'Register discovered repos in mine.repos', false)
+    .action(
+      async (cmdOpts: { root?: string; depth?: string; register?: boolean }) => {
+        const opts = program.opts<{ json?: boolean; vault?: string }>();
+        try {
+          const ctx = await resolveExperienceContext(opts);
+          await cmdExperienceMineDiscover(ctx, {
+            root: cmdOpts.root,
+            depth: cmdOpts.depth ? Number(cmdOpts.depth) : undefined,
+            register: Boolean(cmdOpts.register),
+          });
+          ctx.store.close();
+        } catch (err) {
+          fail(err, opts.json);
+        }
+      },
+    );
+  mine
     .command('run')
     .description('Scan registered repos → draft experience cards (LLM preferred)')
     .option('--dry-run', 'Do not write cards', false)
@@ -1747,6 +2351,54 @@ experience
           date: cmdOpts.date,
           push: cmdOpts.push,
           noPush: cmdOpts.noPush,
+        });
+        ctx.store.close();
+      } catch (err) {
+        fail(err, opts.json);
+      }
+    },
+  );
+
+function parseOrganizeInitMode(
+  raw: string | undefined,
+): 'off' | 'proposals' | 'auto' | undefined {
+  const mode = raw?.trim();
+  if (!mode) return undefined;
+  if (mode === 'off' || mode === 'proposals' || mode === 'auto') return mode;
+  throw new KMindError(`invalid --organize mode: ${mode}`, {
+    category: 'CONFIG_ERROR',
+    severity: 'medium',
+    retryable: true,
+    suggestion: 'Use --organize off|proposals|auto',
+  });
+}
+
+const evalCmd = program
+  .command('eval')
+  .description('Task-level evaluation suite (time-split views + ablations)');
+
+evalCmd
+  .command('run')
+  .description('Run eval suite JSON (deterministic; no LLM/network)')
+  .requiredOption('--suite <file>', 'Eval suite JSON file')
+  .option(
+    '--ablations <list>',
+    'Comma-separated: full,no_anchors,no_semantics,no_lessons',
+  )
+  .option('--views <list>', 'Comma-separated: frozen,current')
+  .action(
+    async (cmdOpts: {
+      suite: string;
+      ablations?: string;
+      views?: string;
+    }) => {
+      const opts = program.opts<{ json?: boolean; vault?: string }>();
+      try {
+        const ctx = await withVaultOrPrompt(opts);
+        await cmdEvalRun(ctx, {
+          suite: cmdOpts.suite,
+          ablations: cmdOpts.ablations,
+          views: cmdOpts.views,
         });
         ctx.store.close();
       } catch (err) {

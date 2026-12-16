@@ -8,6 +8,14 @@ import type {
   KnowledgeType,
 } from '@kmind/shared';
 import { MarkdownStore } from './markdown-store.js';
+import { buildPatternSearchBlob } from '../experience/pattern-contract.js';
+
+function buildFtsPatternBlob(asset: KnowledgeAsset): string {
+  return buildPatternSearchBlob({
+    body: asset.body,
+    metadata: asset.metadata as Record<string, unknown>,
+  });
+}
 
 export interface SearchQuery {
   query?: string;
@@ -99,11 +107,15 @@ export class SqliteStore {
       );
 
       this.db.prepare('DELETE FROM knowledge_fts WHERE id = ?').run(asset.id);
+      const patternBlob = buildFtsPatternBlob(asset);
+      const ftsBody = patternBlob
+        ? `${asset.body}\n${patternBlob}`
+        : asset.body;
       this.db
         .prepare(
           'INSERT INTO knowledge_fts (id, title, body, tags) VALUES (?, ?, ?, ?)',
         )
-        .run(asset.id, asset.title, asset.body, asset.tags.join(' '));
+        .run(asset.id, asset.title, ftsBody, asset.tags.join(' '));
 
       // Replace outbound edges owned by this asset (related + typed links).
       this.db.prepare('DELETE FROM relations WHERE from_id = ?').run(asset.id);
@@ -279,6 +291,24 @@ export class SqliteStore {
       .prepare('SELECT COUNT(*) as c FROM knowledge_assets')
       .get() as { c: number };
     return row.c;
+  }
+
+  /**
+   * Count assets grouped by a field (type or project). Returns exact counts
+   * via SQL GROUP BY, not limited to 1000 rows.
+   */
+  async countByField(
+    field: 'type' | 'project',
+  ): Promise<Record<string, number>> {
+    const rows = this.db
+      .prepare(`SELECT ${field} as key, COUNT(*) as c FROM knowledge_assets GROUP BY ${field}`)
+      .all() as Array<{ key: string | null; c: number }>;
+    const result: Record<string, number> = {};
+    for (const row of rows) {
+      const key = row.key ?? 'global';
+      result[key] = row.c;
+    }
+    return result;
   }
 
   async upsertVector(id: string, embedding: Float32Array): Promise<void> {

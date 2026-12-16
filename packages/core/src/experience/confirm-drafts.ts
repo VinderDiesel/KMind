@@ -6,10 +6,17 @@ import type { Vault } from '../storage/vault.js';
 import type { SqliteStore } from '../storage/sqlite-store.js';
 import { MarkdownStore } from '../storage/markdown-store.js';
 import { pushPersonalGitSync } from './sync.js';
+import {
+  assessPatternContract,
+  isPatternTransferableType,
+  patternMetadataFromContent,
+} from './pattern-contract.js';
 
 export interface ConfirmDraftsResult {
   published: string[];
   skipped: number;
+  /** Drafts refused promotion due to missing pattern contract. */
+  rejected: Array<{ id: string; reasons: string[] }>;
   pushed: boolean;
   pushMessage?: string;
 }
@@ -17,7 +24,7 @@ export interface ConfirmDraftsResult {
 /**
  * Publish personal experience draft cards (status draft → reviewed),
  * then optionally push the personal experience git remote.
- * Drafts are the mine/auto-generated cards awaiting daily confirmation.
+ * Transferable pattern types must pass 适用场景 / 适用边界 before promote.
  */
 export async function confirmExperienceDrafts(
   vault: Vault,
@@ -38,6 +45,7 @@ export async function confirmExperienceDrafts(
 
   const md = new MarkdownStore(vault.knowledgeDir);
   const published: string[] = [];
+  const rejected: Array<{ id: string; reasons: string[] }> = [];
   let skipped = 0;
   const idSet = options.ids?.length ? new Set(options.ids) : null;
   const day = options.date;
@@ -51,9 +59,24 @@ export async function confirmExperienceDrafts(
       skipped += 1;
       continue;
     }
+
+    if (isPatternTransferableType(asset.type)) {
+      const contract = assessPatternContract(asset.body, asset.type);
+      if (!contract.ok) {
+        rejected.push({ id: asset.id, reasons: contract.reasons });
+        skipped += 1;
+        continue;
+      }
+    }
+
+    const patternMeta = patternMetadataFromContent(asset.body);
     const next: KnowledgeAsset = {
       ...asset,
       status: 'reviewed',
+      metadata: {
+        ...asset.metadata,
+        ...patternMeta,
+      },
     };
     await md.write(next);
     await store.upsertAsset(next);
@@ -79,5 +102,5 @@ export async function confirmExperienceDrafts(
     }
   }
 
-  return { published, skipped, pushed, pushMessage };
+  return { published, skipped, rejected, pushed, pushMessage };
 }

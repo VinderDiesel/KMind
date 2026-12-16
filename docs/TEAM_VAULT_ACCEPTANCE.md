@@ -28,3 +28,15 @@
 - [ ] `.gitignore` 忽略 `index.db`、`raw/`
 - [ ] 无静默 `git push`
 - [ ] 新 id 形如 `k-YYYY-MM-DD-NNN-<4hex>`（可用 `KMIND_AUTHOR=alice` 区分后缀）
+
+## 双库召回（ADR-006，手工）
+
+```
+kmind experience init
+kmind schedule install --vault personal --jobs experience_mine --jobs experience_digest
+kmind daemon install && kmind daemon status   # install 会尝试 launchctl load；alive 应为 true
+cd <project> && kmind init --project --organize proposals
+kmind search "多请求 并行 串行 await"     # 期望可出现 [E] 个人经验卡
+kmind pack "批量接口并行化"               # focus 可含 vault: personal
+kmind doctor                              # 期望 dual-vault / mine / daemon 项 ok
+```

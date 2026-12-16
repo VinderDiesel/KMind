@@ -13,10 +13,23 @@ import {
   nextCron,
   runAdapterMaintenance,
   runEvolutionScan,
+  runProjectOrganize,
+  runIngest,
+  createLlmClient,
+  resolveLlmConfigOptional,
   buildExperienceDigest,
   runExperienceMine,
   saveScheduleState,
   schedulePidPath,
+  installScheduleEntry,
+  uninstallScheduleEntry,
+  listScheduleRegistry,
+  SCHEDULE_JOB_IDS,
+  resolvePersonalVaultRoot,
+  resolveVaultRoot,
+  findProjectVault,
+  scheduleRegistryPath,
+  type ScheduleJobId,
   type AdapterMaintenanceResult,
 } from '@kmind/core';
 import { KMindError, type KMindConfig } from '@kmind/shared';
@@ -544,6 +557,328 @@ interface RunPayload {
     error?: string;
   };
   note: string;
+}
+
+/**
+ * One daemon tick for a vault, limited to registry job ids.
+ */
+export async function runVaultScheduleTick(
+  ctx: AppContext,
+  jobs: ScheduleJobId[],
+): Promise<void> {
+  const want = new Set(jobs);
+  const config = await ctx.vault.getConfig();
+  if (!config.schedule.enabled) {
+    log.debug('schedule.enabled=false, skip tick', { vault: ctx.vault.root });
+    return;
+  }
+
+  if (want.has('organize')) {
+    await runOrganizeJobTick(ctx);
+  }
+
+  if (want.has('ingest')) {
+    await runIngestJobTick(ctx);
+  }
+
+  if (
+    want.has('experience_mine') ||
+    want.has('experience_digest')
+  ) {
+    if (config.experience?.enabled === false) {
+      return;
+    }
+    if (want.has('experience_mine')) {
+      await runExperienceMineJobTick(ctx);
+    }
+    if (want.has('experience_digest')) {
+      await runExperienceDigestJobTick(ctx);
+    }
+  }
+}
+
+async function runOrganizeJobTick(ctx: AppContext): Promise<void> {
+  const config = await ctx.vault.getConfig();
+  const organizeMode = config.organize?.mode ?? 'off';
+  if (organizeMode === 'off') return;
+
+  const organizeCron = config.organize?.schedule?.trim();
+  if (!organizeCron) return;
+  try {
+    assertValidCron(organizeCron);
+    const now = new Date();
+    const slot = minuteSlot(now);
+    const state = await loadScheduleState(ctx.vault);
+    const organizeSlot = state.runs['__organize__']?.lastSlot;
+    if (!cronMatches(organizeCron, now) || organizeSlot === slot) return;
+
+    await markRunStart(ctx.vault, '__organize__', slot);
+    try {
+      const llmResolved = resolveLlmConfigOptional(
+        config,
+        {},
+        process.env,
+      );
+      const report = await runProjectOrganize(
+        ctx.vault,
+        {
+          store: ctx.store,
+          registry: ctx.registry,
+          evolver: ctx.evolver,
+          assetTypes: ctx.assetTypes,
+          llm: llmResolved ? createLlmClient(llmResolved) : null,
+          llmConfig: llmResolved ?? undefined,
+        },
+        { mode: organizeMode },
+      );
+      await markRunFinish(ctx.vault, '__organize__', true);
+      log.info('organize ok', {
+        vault: ctx.vault.root,
+        mode: report.mode,
+        effectiveMode: report.effectiveMode,
+        evolutionOpen: report.evolution.open,
+        degraded: report.degradedFromAuto ?? false,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await markRunFinish(ctx.vault, '__organize__', false, message);
+      log.error('organize failed', { vault: ctx.vault.root, error: message });
+    }
+  } catch {
+    /* invalid organize cron */
+  }
+}
+
+async function runIngestJobTick(ctx: AppContext): Promise<void> {
+  const config = await ctx.vault.getConfig();
+  if (!config.ingest.enabled || config.ingest.policy === 'off') return;
+  const ingestCron = config.ingest.schedule?.trim();
+  if (!ingestCron) return;
+  try {
+    assertValidCron(ingestCron);
+    const now = new Date();
+    const slot = minuteSlot(now);
+    const state = await loadScheduleState(ctx.vault);
+    const ingestSlot = state.runs.__ingest__?.lastSlot;
+    if (!cronMatches(ingestCron, now) || ingestSlot === slot) return;
+
+    await markRunStart(ctx.vault, '__ingest__', slot);
+    try {
+      const report = await runIngest(ctx.vault, {
+        sources: config.ingest.sources,
+        policy: config.ingest.policy,
+        minMessages: config.ingest.minMessages,
+        maxPerRun: config.ingest.maxPerRun,
+        autoReview: config.ingest.autoReview,
+      });
+      await markRunFinish(ctx.vault, '__ingest__', true);
+      log.info('ingest ok', {
+        vault: ctx.vault.root,
+        ingested: report.ingested,
+        effectivePolicy: report.effectivePolicy,
+        degraded: report.degradedFromAuto ?? false,
+        skipped: report.skipped.length,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await markRunFinish(ctx.vault, '__ingest__', false, message);
+      log.error('ingest failed', { vault: ctx.vault.root, error: message });
+    }
+  } catch {
+    log.error('ingest cron invalid', {
+      vault: ctx.vault.root,
+      cron: ingestCron,
+    });
+  }
+}
+
+async function runExperienceMineJobTick(ctx: AppContext): Promise<void> {
+  const config = await ctx.vault.getConfig();
+  const mineCron = config.experience?.mine?.schedule?.trim();
+  if (
+    !mineCron ||
+    config.experience?.mine?.enabled === false ||
+    (config.experience?.mine?.repos?.length ?? 0) === 0
+  ) {
+    return;
+  }
+  try {
+    assertValidCron(mineCron);
+    const now = new Date();
+    const slot = minuteSlot(now);
+    const state = await loadScheduleState(ctx.vault);
+    const mineSlot = state.runs['__experience_mine__']?.lastSlot;
+    if (!cronMatches(mineCron, now) || mineSlot === slot) return;
+
+    await markRunStart(ctx.vault, '__experience_mine__', slot);
+    try {
+      const report = await runExperienceMine(ctx.vault, {
+        store: ctx.store,
+        registry: ctx.registry,
+        evolver: ctx.evolver,
+        assetTypes: ctx.assetTypes,
+      });
+      await markRunFinish(ctx.vault, '__experience_mine__', true);
+      log.info('experience mine ok', {
+        vault: ctx.vault.root,
+        draftsCreated: report.draftsCreated,
+        unitsScanned: report.unitsScanned,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await markRunFinish(ctx.vault, '__experience_mine__', false, message);
+      log.error('experience mine failed', { vault: ctx.vault.root, error: message });
+    }
+  } catch {
+    /* invalid mine cron */
+  }
+}
+
+async function runExperienceDigestJobTick(ctx: AppContext): Promise<void> {
+  const config = await ctx.vault.getConfig();
+  const digestCron = config.experience?.digest?.schedule?.trim();
+  if (!digestCron) return;
+  try {
+    assertValidCron(digestCron);
+    const now = new Date();
+    const slot = minuteSlot(now);
+    const state = await loadScheduleState(ctx.vault);
+    const digestSlot = state.runs['__experience_digest__']?.lastSlot;
+    if (!cronMatches(digestCron, now) || digestSlot === slot) return;
+
+    await markRunStart(ctx.vault, '__experience_digest__', slot);
+    try {
+      const digest = await buildExperienceDigest(ctx.vault, ctx.store);
+      await markRunFinish(ctx.vault, '__experience_digest__', true);
+      log.info('experience digest ok', {
+        vault: ctx.vault.root,
+        date: digest.date,
+        openCandidates: digest.summary.openCandidates,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await markRunFinish(ctx.vault, '__experience_digest__', false, message);
+      log.error('experience digest failed', {
+        vault: ctx.vault.root,
+        error: message,
+      });
+    }
+  } catch {
+    /* invalid digest cron */
+  }
+}
+
+/**
+ * List registered cross-vault schedules (`~/.kmind/schedules.yaml`).
+ */
+export async function cmdScheduleRegistryList(ctx: AppContext): Promise<void> {
+  const registry = await listScheduleRegistry();
+  success(
+    {
+      registryPath: scheduleRegistryPath(),
+      version: registry.version,
+      entries: registry.entries,
+      allowedJobs: SCHEDULE_JOB_IDS,
+    },
+    ctx.json,
+  );
+}
+
+/**
+ * Resolve vault path for schedule registry install (`project` | `personal` | path).
+ */
+export async function resolveScheduleVaultPath(
+  vaultOpt: string | undefined,
+  cwd: string = process.cwd(),
+): Promise<string> {
+  const raw = vaultOpt?.trim();
+  if (!raw || raw === 'personal') {
+    return resolvePersonalVaultRoot();
+  }
+  if (raw === 'project') {
+    const project = await findProjectVault(cwd);
+    if (!project) {
+      throw new KMindError('No project vault in cwd or parents', {
+        category: 'CONFIG_ERROR',
+        severity: 'high',
+        retryable: true,
+        suggestion: 'cd into a repo with .kmind-knowledge or pass --vault <path>',
+      });
+    }
+    return project;
+  }
+  return resolveVaultRoot({ explicit: raw, cwd });
+}
+
+/**
+ * Register vault jobs in machine-local schedules.yaml.
+ */
+export async function cmdScheduleRegistryInstall(
+  ctx: AppContext,
+  options: { vault?: string; jobs: ScheduleJobId[]; cwd?: string },
+): Promise<void> {
+  const jobs = parseScheduleJobs(options.jobs);
+  const vaultPath = await resolveScheduleVaultPath(options.vault, options.cwd);
+  const result = await installScheduleEntry(vaultPath, jobs);
+  success(
+    {
+      installed: true,
+      vault: vaultPath,
+      jobs,
+      merged: result.merged,
+      registryPath: result.path,
+      entries: result.registry.entries,
+    },
+    ctx.json,
+  );
+}
+
+/**
+ * Remove vault jobs from schedules.yaml.
+ */
+export async function cmdScheduleRegistryUninstall(
+  ctx: AppContext,
+  options: { vault?: string; jobs?: ScheduleJobId[]; cwd?: string },
+): Promise<void> {
+  const vaultPath = await resolveScheduleVaultPath(options.vault, options.cwd);
+  const jobs = options.jobs?.length ? parseScheduleJobs(options.jobs) : undefined;
+  const result = await uninstallScheduleEntry(vaultPath, jobs);
+  success(
+    {
+      removed: result.removed,
+      vault: vaultPath,
+      jobs: jobs ?? null,
+      registryPath: result.path,
+      entries: result.registry.entries,
+    },
+    ctx.json,
+  );
+}
+
+function parseScheduleJobs(raw: string[]): ScheduleJobId[] {
+  if (!raw.length) {
+    throw new KMindError('At least one --jobs value is required', {
+      category: 'CONFIG_ERROR',
+      severity: 'high',
+      retryable: true,
+      suggestion: `kmind schedule install --jobs ${SCHEDULE_JOB_IDS.join(' --jobs ')}`,
+    });
+  }
+  const allowed = new Set<string>(SCHEDULE_JOB_IDS);
+  const out: ScheduleJobId[] = [];
+  for (const item of raw) {
+    const job = item.trim();
+    if (!allowed.has(job)) {
+      throw new KMindError(`Unknown schedule job: ${job}`, {
+        category: 'CONFIG_ERROR',
+        severity: 'medium',
+        retryable: true,
+        suggestion: `Allowed: ${SCHEDULE_JOB_IDS.join(', ')}`,
+      });
+    }
+    out.push(job as ScheduleJobId);
+  }
+  return out;
 }
 
 /**

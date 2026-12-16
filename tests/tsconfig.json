@@ -1,0 +1,20 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "paths": {
+      "@kmind/shared": ["../packages/shared/src/index.ts"],
+      "@kmind/freshness-judge": ["../packages/freshness-judge/src/index.ts"],
+      "@kmind/core": ["../packages/core/src/index.ts"]
+    }
+  },
+  "include": [
+    "./**/*.ts",
+    "../packages/*/src/**/*.test.ts",
+    "../packages/adapters/*/src/**/*.test.ts",
+    "../packages/freshness-judge/train/**/*.test.ts"
+  ]
+}

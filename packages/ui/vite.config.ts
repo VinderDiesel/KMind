@@ -13,7 +13,7 @@ export default defineConfig({
     emptyOutDir: true,
   },
   server: {
-    port: 5173,
+    port: 47213,
     proxy: {
       '/api': 'http://127.0.0.1:7821',
     },

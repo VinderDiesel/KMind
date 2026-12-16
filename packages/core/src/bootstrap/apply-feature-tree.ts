@@ -79,7 +79,12 @@ function renderRow(groupLabel: string, task: DigTask): string {
       ? `done${task.assetId ? ` \`${task.assetId}\`` : ''}`
       : task.status;
   const paths = task.paths.join(', ');
-  const title = `${groupLabel}: ${task.titleHint}`.replace(/\|/g, '/');
+  // Stable `[taskId]` anchor lets post-capture sync flip this row in place
+  // (feature-tree-sync.markFeatureTreeTaskDone) without rebuilding the plan.
+  const title = `${groupLabel}: ${task.titleHint} [${task.id}]`.replace(
+    /\|/g,
+    '/',
+  );
   return `| ${title} | ${task.candidateType} | ${paths} | ${status} |`;
 }
 

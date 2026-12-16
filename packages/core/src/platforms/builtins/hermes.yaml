@@ -1,0 +1,18 @@
+id: hermes
+label: Hermes
+versionRange: ">=0.1 <2.0"
+docsUrl: https://github.com/NousResearch/hermes-agent
+install:
+  kind: config-inject
+  mcpConfigPath: "~/.hermes/config.yaml"
+  format: yaml
+  mcpKeyPath: ["mcp_servers"]
+skills:
+  dir: "~/.hermes/skills"
+  projectDir: ".hermes/skills"
+sessions:
+  - glob: "~/.hermes/sessions/**/*.jsonl"
+    format: plain-jsonl
+    projectFrom: cwd
+verify:
+  command: ["hermes", "--version"]

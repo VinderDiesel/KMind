@@ -2,9 +2,13 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { KMindError } from '@kmind/shared';
+import {
+  KMIND_SECTION_START,
+  KMIND_SECTION_END,
+  upsertKmindSection,
+} from '@kmind/core';
 
-export const KMIND_SECTION_START = '<!-- kmind:agent-protocol:start -->';
-export const KMIND_SECTION_END = '<!-- kmind:agent-protocol:end -->';
+export { KMIND_SECTION_START, KMIND_SECTION_END, upsertKmindSection };
 
 export type ProjectContextAction =
   | 'created'
@@ -42,36 +46,6 @@ export async function findProjectContextTemplateRoot(): Promise<string> {
     suggestion:
       'Ensure templates/project-context/AGENTS.md exists in the KMind checkout',
   });
-}
-
-/**
- * Upsert the marked KMind protocol block into existing markdown.
- * Preserves all content outside the markers.
- */
-export function upsertKmindSection(
-  existing: string,
-  sectionBody: string,
-): { next: string; action: Exclude<ProjectContextAction, 'created'> } {
-  const section = normalizeSection(sectionBody);
-  const start = existing.indexOf(KMIND_SECTION_START);
-  const end = existing.indexOf(KMIND_SECTION_END);
-
-  if (start !== -1 && end !== -1 && end > start) {
-    const before = existing.slice(0, start);
-    const after = existing.slice(end + KMIND_SECTION_END.length);
-    const next = `${before}${section}${trimLeadingNewlines(after)}`;
-    if (collapseWs(next) === collapseWs(existing)) {
-      return { next: existing, action: 'section_unchanged' };
-    }
-    return { next: ensureTrailingNewline(next), action: 'section_updated' };
-  }
-
-  const base = existing.replace(/\s*$/, '');
-  const next =
-    base.length === 0
-      ? ensureTrailingNewline(section)
-      : `${base}\n\n${ensureTrailingNewline(section)}`;
-  return { next, action: 'section_appended' };
 }
 
 /**
@@ -141,27 +115,6 @@ export async function installProjectAgentContext(
   return results;
 }
 
-function normalizeSection(raw: string): string {
-  const trimmed = raw.trim();
-  if (
-    trimmed.startsWith(KMIND_SECTION_START) &&
-    trimmed.endsWith(KMIND_SECTION_END)
-  ) {
-    return ensureTrailingNewline(trimmed);
-  }
-  return ensureTrailingNewline(
-    `${KMIND_SECTION_START}\n${trimmed}\n${KMIND_SECTION_END}`,
-  );
-}
-
 function ensureTrailingNewline(s: string): string {
   return s.endsWith('\n') ? s : `${s}\n`;
-}
-
-function trimLeadingNewlines(s: string): string {
-  return s.replace(/^\n*/, '\n');
-}
-
-function collapseWs(s: string): string {
-  return s.replace(/\s+/g, ' ').trim();
 }

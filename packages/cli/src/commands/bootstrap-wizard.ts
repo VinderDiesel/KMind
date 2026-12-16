@@ -35,6 +35,11 @@ export interface BootstrapWizardOptions {
     ctx: AppContext,
     options: Parameters<typeof cmdBootstrapRun>[1],
   ) => Promise<BootstrapRunResult>;
+  /**
+   * Env for LLM key detection (tests). Defaults to `process.env`.
+   * Pass `{}` so provider fallbacks like OPENAI_API_KEY cannot leak from the host.
+   */
+  env?: NodeJS.ProcessEnv;
 }
 
 export interface BootstrapWizardResult {
@@ -74,6 +79,7 @@ export async function cmdBootstrapWizard(
   if (prompter === defaultLlmPrompter && !isInteractive()) {
     return { ran: false, skippedReason: 'non-interactive', configured };
   }
+  const env = options.env ?? process.env;
 
   say('');
   say('[kmind] 项目知识库初始化向导（每项可跳过；跳过自动 review → 只留草稿）');
@@ -130,7 +136,7 @@ export async function cmdBootstrapWizard(
 
   if (options.skipWrite) {
     say('');
-    await printDeferredNextSteps(ctx, project, repoRoot);
+    await printDeferredNextSteps(ctx, project, repoRoot, env);
     return {
       ran: true,
       project,
@@ -162,15 +168,15 @@ export async function cmdBootstrapWizard(
 
   if (mode === null || mode === 'skip') {
     say('');
-    await printDeferredNextSteps(ctx, project, repoRoot);
+    await printDeferredNextSteps(ctx, project, repoRoot, env);
     return { ran: true, project, repoRoot, configured };
   }
 
   if (mode === 'write' || mode === 'dry-run') {
-    const gate = await guardLlmWriteReady(ctx, prompter, mode);
+    const gate = await guardLlmWriteReady(ctx, prompter, mode, env);
     if (!gate.allow) {
       say('');
-      await printDeferredNextSteps(ctx, project, repoRoot);
+      await printDeferredNextSteps(ctx, project, repoRoot, env);
       return { ran: true, project, repoRoot, configured };
     }
   }
@@ -226,10 +232,10 @@ export async function cmdBootstrapWizard(
     }
   } else if (mode === 'dry-run') {
     say('[kmind] 演练结束。正式写入前建议：');
-    await printWriteChain(ctx, project, repoRoot);
+    await printWriteChain(ctx, project, repoRoot, env);
   } else {
     say('[kmind] 计划已就绪。正式写入前建议：');
-    await printWriteChain(ctx, project, repoRoot);
+    await printWriteChain(ctx, project, repoRoot, env);
   }
 
   return { ran: true, project, repoRoot, configured };
@@ -324,8 +330,9 @@ async function guardLlmWriteReady(
   ctx: AppContext,
   prompter: LlmPrompter,
   mode: 'write' | 'dry-run',
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<{ allow: boolean }> {
-  const status = describeLlmConfig(await ctx.vault.getConfig());
+  const status = describeLlmConfig(await ctx.vault.getConfig(), {}, env);
   if (!status.model) {
     say('[kmind] LLM model 未配置 → 无法 dig；请先 kmind llm set / wizard 配 model');
     return { allow: false };
@@ -361,17 +368,19 @@ async function printDeferredNextSteps(
   ctx: AppContext,
   project: string,
   repoRoot: string,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
   say('[kmind] 配置已保存。建议按顺序：');
-  await printWriteChain(ctx, project, repoRoot);
+  await printWriteChain(ctx, project, repoRoot, env);
 }
 
 async function printWriteChain(
   ctx: AppContext,
   project: string,
   repoRoot: string,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
-  const status = describeLlmConfig(await ctx.vault.getConfig());
+  const status = describeLlmConfig(await ctx.vault.getConfig(), {}, env);
   if (!status.apiKeyPresent && status.provider !== 'ollama') {
     say(`  1. export ${status.apiKeyEnv}=<key>`);
     say('  2. kmind llm test');

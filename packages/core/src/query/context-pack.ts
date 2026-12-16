@@ -1,10 +1,13 @@
+import { createHash } from 'node:crypto';
 import {
+  ApplicabilitySchema,
   ContextPackSchema,
   CONTEXT_PACK_VERSION,
   KnowledgeAssetIdPattern,
   type ContextPack,
   type KnowledgeAsset,
   type PackAssetBrief,
+  type PackNextAction,
 } from '@kmind/shared';
 import type { FreshnessJudge } from '@kmind/freshness-judge';
 import { extractCodeAnchors, readCodeAnchors } from '../compiler/code-anchors.js';
@@ -21,7 +24,10 @@ import {
   isPendingMineDraft,
   omitPendingMineDrafts,
 } from '../experience/auto-review.js';
+import { scenarioMatchBoost } from '../experience/pattern-contract.js';
 import { isCurrentView, isVisibleAt, parseAsOf } from '../lifecycle/freshness.js';
+import { loadFeatureTreeTextFromPath } from '../bootstrap/feature-tree-sync.js';
+import { enforcePackBudget } from './pack-budget.js';
 
 export interface BuildContextPackOptions {
   /** Exact asset id (k-YYYY-MM-DD-NNN). Wins over query when both set. */
@@ -36,6 +42,10 @@ export interface BuildContextPackOptions {
   neighborCap?: number;
   /** Max focus/related body excerpt chars (default 1200). */
   bodyMaxChars?: number;
+  /** Total serialized pack char budget (M5; default by detail tier). */
+  maxChars?: number;
+  /** Progressive disclosure tier (default standard). */
+  detail?: 'brief' | 'standard' | 'full';
   /** Max alternative search hits (default 5). */
   alternativeLimit?: number;
   /**
@@ -62,6 +72,13 @@ export interface BuildContextPackOptions {
   filterStale?: boolean;
   judge?: FreshnessJudge | null;
   modelConfidence?: number;
+  /** When false, engine.pack skips appendSearchQueryLog (scoped parent logs once). */
+  auditLog?: boolean;
+  /**
+   * Absolute path to the project FEATURE_TREE.md (engine passes it).
+   * Used by empty-pack `feature_tree_gap` rescue guidance (P0-4).
+   */
+  featureTreePath?: string;
 }
 
 const ID_RE = KnowledgeAssetIdPattern;
@@ -74,7 +91,14 @@ export async function buildContextPack(
   store: SqliteStore,
   options: BuildContextPackOptions,
 ): Promise<ContextPack> {
-  const bodyMax = Math.max(200, options.bodyMaxChars ?? 1200);
+  const detail: 'brief' | 'standard' | 'full' =
+    options.detail === 'brief' || options.detail === 'full'
+      ? options.detail
+      : 'standard';
+  const bodyMax =
+    detail === 'full'
+      ? Math.max(8000, options.bodyMaxChars ?? 1200)
+      : Math.max(200, options.bodyMaxChars ?? 1200);
   const depth = Math.min(Math.max(1, options.depth ?? 1), 3);
   const neighborCap = Math.max(4, options.neighborCap ?? 24);
   const altLimit = Math.max(0, options.alternativeLimit ?? 5);
@@ -90,13 +114,23 @@ export async function buildContextPack(
   if (id && ID_RE.test(id)) {
     focusAsset = await store.getAsset(id);
     if (!focusAsset) {
-      return emptyPack(query || undefined, [`Asset not found: ${id}`]);
+      return await emptyPack(query || undefined, [`Asset not found: ${id}`], {
+        maxChars: options.maxChars,
+        detail,
+        project: options.project,
+        featureTreePath: options.featureTreePath,
+      });
     }
   } else if (query && ID_RE.test(query)) {
     focusAsset = await store.getAsset(query);
     queryEcho = query;
     if (!focusAsset) {
-      return emptyPack(query, [`Asset not found: ${query}`]);
+      return await emptyPack(query, [`Asset not found: ${query}`], {
+        maxChars: options.maxChars,
+        detail,
+        project: options.project,
+        featureTreePath: options.featureTreePath,
+      });
     }
   } else if (query) {
     queryEcho = query;
@@ -112,9 +146,16 @@ export async function buildContextPack(
       modelConfidence: options.modelConfidence,
     });
     if (hits.length === 0) {
-      return emptyPack(query, [
-        '当前视图无有效知识卡 — 可传 includeStale 或 asOf，或先 capture',
-      ]);
+      return await emptyPack(
+        query,
+        ['当前视图无有效知识卡 — 可传 includeStale 或 asOf，或先 capture'],
+        {
+          maxChars: options.maxChars,
+          detail,
+          project: options.project,
+          featureTreePath: options.featureTreePath,
+        },
+      );
     }
     focusAsset = hits[0]!.asset;
     for (const h of hits.slice(1, altLimit + 1)) {
@@ -132,7 +173,12 @@ export async function buildContextPack(
       );
     }
   } else {
-    return emptyPack(undefined, ['Provide id or query']);
+    return await emptyPack(undefined, ['Provide id or query'], {
+      maxChars: options.maxChars,
+      detail,
+      project: options.project,
+      featureTreePath: options.featureTreePath,
+    });
   }
 
   const openedById =
@@ -150,7 +196,10 @@ export async function buildContextPack(
     }
   }
 
-  const focus = toBrief(focusAsset, bodyMax);
+  const focus = toBrief(focusAsset, bodyMax, {
+    includeSummary: true,
+    includeApplicability: true,
+  });
   const codeAnchors = mergeAnchors(focusAsset);
 
   const ego = await buildEgoGraph(store, focusAsset.id, {
@@ -161,29 +210,38 @@ export async function buildContextPack(
     .map((n) => n.id)
     .filter((nid) => nid !== focusAsset.id);
   const visibleNeighbors = await visibleIdSet(store, neighborIds, options);
-  const neighborhood = ego
-    ? {
-        depth: ego.depth,
-        truncated: ego.truncated,
-        nodes: ego.nodes
-          .filter((n) => n.id !== focusAsset.id && visibleNeighbors.has(n.id))
-          .map((n) => ({
-            id: n.id,
-            title: n.title,
-            type: n.type,
-            hop: n.hop,
-            project: n.project,
-            hasCodeAnchors: n.hasCodeAnchors,
-          })),
-        links: ego.links.filter(
-          (link) =>
-            (link.source === focusAsset.id || visibleNeighbors.has(link.source)) &&
-            (link.target === focusAsset.id || visibleNeighbors.has(link.target)),
-        ),
-      }
-    : null;
+  const neighborhood =
+    detail === 'brief'
+      ? null
+      : ego
+        ? {
+            depth: ego.depth,
+            truncated: ego.truncated,
+            nodes: ego.nodes
+              .filter(
+                (n) => n.id !== focusAsset.id && visibleNeighbors.has(n.id),
+              )
+              .map((n) => ({
+                id: n.id,
+                title: n.title,
+                type: n.type,
+                hop: n.hop,
+                project: n.project,
+                hasCodeAnchors: n.hasCodeAnchors,
+              })),
+            links: ego.links.filter(
+              (link) =>
+                (link.source === focusAsset.id ||
+                  visibleNeighbors.has(link.source)) &&
+                (link.target === focusAsset.id ||
+                  visibleNeighbors.has(link.target)),
+            ),
+          }
+        : null;
 
-  if (neighborhood?.truncated) {
+  if (detail === 'brief') {
+    hints.push('detail_brief_omitted_neighborhood');
+  } else if (neighborhood?.truncated) {
     hints.push('Neighborhood truncated — raise neighborCap or lower depth if needed');
   }
 
@@ -217,12 +275,41 @@ export async function buildContextPack(
   for (const rid of relatedIds.slice(0, 12)) {
     if (rid === focusAsset.id || !visibleRelated.has(rid)) continue;
     const a = await store.getAsset(rid);
-    if (a) related.push(toBrief(a, Math.min(bodyMax, 600)));
+    if (a)
+      related.push(
+        toBrief(a, Math.min(bodyMax, 600), {
+          includeSummary: detail === 'full',
+          includeApplicability: false,
+        }),
+      );
+  }
+  if (detail === 'brief') {
+    focus.bodyExcerpt = '';
+    for (const r of related) r.bodyExcerpt = '';
   }
 
   if (codeAnchors.length === 0 && needsAnchors(focusAsset.type)) {
     hints.push('Focus has no code anchors — dig code before relying on this card');
   }
+
+  const staleCited = await collectStaleCitations(
+    store,
+    focusAsset,
+    related,
+    options,
+  );
+  if (staleCited.length > 0) focus.citesStale = staleCited;
+  for (const sid of staleCited) {
+    hints.push(`cites_stale:${sid}`);
+  }
+
+  const nextQueries: string[] | undefined =
+    detail === 'brief'
+      ? (related.length > 0
+          ? related.slice(0, 2).map((r) => r.id)
+          : [focusAsset.id]
+        ).map((rid) => `kmind pack --id ${rid} --detail full`)
+      : undefined;
 
   const anchorImpact = await resolveAnchorImpact(
     store,
@@ -232,33 +319,162 @@ export async function buildContextPack(
     hints,
   );
 
-  return ContextPackSchema.parse({
-    version: CONTEXT_PACK_VERSION,
-    query: queryEcho,
-    focus,
-    alternatives,
-    neighborhood,
-    codeAnchors,
-    anchorImpact,
-    problemStatus,
-    related,
-    hints,
-  });
+  const pack = enforcePackBudget(
+    ContextPackSchema.parse({
+      version: CONTEXT_PACK_VERSION,
+      detail,
+      ...(nextQueries && nextQueries.length > 0 ? { nextQueries } : {}),
+      query: queryEcho,
+      focus,
+      alternatives,
+      neighborhood,
+      codeAnchors,
+      anchorImpact,
+      problemStatus,
+      related,
+      hints,
+    }),
+    { maxChars: options.maxChars, detail },
+  );
+  const digest = await featureTreeDigest(pack, options.featureTreePath);
+  return {
+    ...pack,
+    fingerprint: packFingerprint(pack, options.project),
+    ...(digest ? { featureTreeDigest: digest } : {}),
+  };
 }
 
-function emptyPack(query: string | undefined, hints: string[]): ContextPack {
-  return ContextPackSchema.parse({
-    version: CONTEXT_PACK_VERSION,
-    query,
-    focus: null,
-    alternatives: [],
-    neighborhood: null,
-    codeAnchors: [],
-    anchorImpact: [],
-    problemStatus: null,
-    related: [],
-    hints,
+/**
+ * P1-7 Agent table of contents: when the focused card appears in a
+ * FEATURE_TREE dig row, attach that row (≤500 chars) so the Agent sees
+ * where this knowledge sits in the feature map without reading the tree.
+ */
+async function featureTreeDigest(
+  pack: ContextPack,
+  featureTreePath: string | undefined,
+): Promise<string | undefined> {
+  if (!pack.focus || !featureTreePath) return undefined;
+  try {
+    const tree = await loadFeatureTreeTextFromPath(featureTreePath);
+    if (!tree) return undefined;
+    const row = tree
+      .split('\n')
+      .find((l) => l.includes('|') && l.includes(pack.focus!.id));
+    if (!row) return undefined;
+    return row.trim().slice(0, 500);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * P1-5 session dedup key: stable hash of what this pack actually shows.
+ * A repeat pack with the same fingerprint means the Agent would re-inject
+ * the same knowledge — the MCP layer turns that into an `alreadyRecalled`
+ * hint instead of a second full payload.
+ */
+function packFingerprint(
+  pack: ContextPack,
+  project: string | undefined,
+): string | undefined {
+  if (!pack.focus) return undefined;
+  const altIds = pack.alternatives.map((a) => a.id).join(',');
+  return createHash('sha256')
+    .update(`${project ?? ''}|${pack.query ?? ''}|${pack.focus.id}|${altIds}`)
+    .digest('hex')
+    .slice(0, 16);
+}
+
+async function emptyPack(
+  query: string | undefined,
+  hints: string[],
+  options: {
+    maxChars?: number;
+    detail?: 'brief' | 'standard' | 'full';
+    project?: string;
+    featureTreePath?: string;
+  } = {},
+): Promise<ContextPack> {
+  const nextActions = await buildEmptyNextActions(query, options);
+  return enforcePackBudget(
+    ContextPackSchema.parse({
+      version: CONTEXT_PACK_VERSION,
+      ...(options.detail ? { detail: options.detail } : {}),
+      ...(nextActions.length > 0 ? { nextActions } : {}),
+      query,
+      focus: null,
+      alternatives: [],
+      neighborhood: null,
+      codeAnchors: [],
+      anchorImpact: [],
+      problemStatus: null,
+      related: [],
+      hints,
+    }),
+    options,
+  );
+}
+
+/**
+ * P0-4 empty-hand rescue: never return a bare miss. Tell the Agent the
+ * cheapest next step (broaden / personal vault / tree gap / capture chance).
+ */
+async function buildEmptyNextActions(
+  query: string | undefined,
+  options: { project?: string; featureTreePath?: string },
+): Promise<PackNextAction[]> {
+  const actions: PackNextAction[] = [];
+  const tokens = (query ?? '')
+    .toLowerCase()
+    .split(/[\s,，、/|]+/)
+    .filter((t) => t.length >= 2)
+    .slice(0, 4);
+
+  if (tokens.length >= 2) {
+    const sub1 = tokens.slice(0, 2).join(' ');
+    const sub2 = tokens.slice(-2).join(' ');
+    actions.push({
+      kind: 'broaden',
+      detail: `换更宽的场景词重试：kmind pack "${sub1}" 或 kmind pack "${sub2}"（可加 --type pitfall / --type problem_solution）`,
+    });
+  } else if (tokens.length === 1) {
+    actions.push({
+      kind: 'broaden',
+      detail: `换更宽的场景词重试：kmind pack "${tokens[0]}"（可加 --type pitfall / --type problem_solution）`,
+    });
+  }
+
+  if (options.project) {
+    actions.push({
+      kind: 'scope_personal',
+      detail: `项目库无命中；试试个人经验模式库：kmind pack "${query ?? ''}" --project personal`,
+    });
+  }
+
+  if (options.featureTreePath && tokens.length > 0) {
+    try {
+      const tree = await loadFeatureTreeTextFromPath(options.featureTreePath);
+      const hit = tree
+        .split('\n')
+        .find((line) =>
+          tokens.some((t) => line.toLowerCase().includes(t)),
+        );
+      if (hit) {
+        actions.push({
+          kind: 'feature_tree_gap',
+          detail: `功能树有相关行「${hit.trim().slice(0, 80)}」但无命中知识卡 — 该主题知识缺失，深挖后请 capture`,
+        });
+      }
+    } catch {
+      /* no feature tree — skip */
+    }
+  }
+
+  actions.push({
+    kind: 'capture_opportunity',
+    detail: '若本次任务最终得出结论/方案，值得 kmind_capture 沉淀，下次一跳可召回',
   });
+  return actions;
 }
 
 async function resolveAnchorImpact(
@@ -316,7 +532,49 @@ async function resolveAnchorImpact(
   }
 }
 
-function toBrief(asset: KnowledgeAsset, maxChars: number): PackAssetBrief {
+async function collectStaleCitations(
+  store: SqliteStore,
+  focus: KnowledgeAsset,
+  related: PackAssetBrief[],
+  options: BuildContextPackOptions,
+): Promise<string[]> {
+  const ids = new Set<string>();
+  const add = (id?: string) => {
+    if (id && id !== focus.id) ids.add(id);
+  };
+  for (const l of focus.links ?? []) add(l.id);
+  for (const r of focus.related ?? []) add(r);
+  for (const b of related) {
+    for (const l of b.links ?? []) add(l.id);
+    for (const r of b.related ?? []) add(r);
+  }
+  if (ids.size === 0) return [];
+  const asOf = options.asOf ? parseAsOf(options.asOf) : undefined;
+  const superseded = await store.listSupersededIds([...ids], asOf);
+  const nowMs = Date.now();
+  const stale: string[] = [];
+  for (const id of ids) {
+    const a = await store.getAsset(id);
+    if (!a) continue;
+    const expired = a.expiresAt ? Date.parse(a.expiresAt) < nowMs : false;
+    const isStale =
+      a.status === 'deprecated' ||
+      Boolean(a.metadata?.supersededBy) ||
+      superseded.has(id) ||
+      expired;
+    if (isStale) stale.push(id);
+  }
+  return stale.sort();
+}
+
+function toBrief(
+  asset: KnowledgeAsset,
+  maxChars: number,
+  include: { includeSummary?: boolean; includeApplicability?: boolean } = {},
+): PackAssetBrief {
+  const parsedApplicability = include.includeApplicability
+    ? ApplicabilitySchema.safeParse(asset.metadata?.applicability)
+    : null;
   return {
     id: asset.id,
     title: asset.title,
@@ -325,10 +583,35 @@ function toBrief(asset: KnowledgeAsset, maxChars: number): PackAssetBrief {
     status: asset.status,
     confidence: asset.confidence,
     bodyExcerpt: truncate(asset.body, maxChars),
+    ...(include.includeSummary ? { summary: summarizeBody(asset.body) } : {}),
+    ...(parsedApplicability?.success
+      ? { applicability: parsedApplicability.data }
+      : {}),
     tags: asset.tags ?? [],
     links: (asset.links ?? []).map((l) => ({ id: l.id, relation: l.relation })),
     related: asset.related ?? [],
   };
+}
+
+/** First-section summary (before first `##`), capped 160 chars. */
+function summarizeBody(body: string): string {
+  const text = body.trim();
+  const idx = text.search(/^##\s/m);
+  const head = (idx >= 0 ? text.slice(0, idx) : text).trim();
+  const stripped = head
+    .split('\n')
+    .filter((line) => !/^#{1,6}\s/.test(line.trim()))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const fallback = text
+    .split('\n')
+    .filter((line) => !/^#{1,6}\s/.test(line.trim()))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const base = stripped || fallback;
+  return base.length <= 160 ? base : `${base.slice(0, 160)}…`;
 }
 
 function truncate(s: string, n: number): string {
@@ -368,13 +651,18 @@ async function runHybrid(
   const graph = await graphNeighborhoodSearch(store, seedIds, 1);
   const fused = hybridSearch({ fulltext, semantic, graph })
     .map((r) => {
+      let score = r.score;
       if (r.asset.source.terminal === 'manual') {
-        return { ...r, score: r.score * 1.35 };
+        score *= 1.35;
       }
       if (r.asset.source.rawPath.startsWith('sessions/')) {
-        return { ...r, score: r.score * 0.55 };
+        score *= 0.55;
       }
-      return r;
+      // Prefer scenario-indexed personal patterns when query matches 适用场景.
+      if (q.query) {
+        score *= scenarioMatchBoost(q.query, r.asset);
+      }
+      return { ...r, score };
     })
     .sort((a, b) => b.score - a.score);
   return omitPendingMineDrafts(

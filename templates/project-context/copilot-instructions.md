@@ -5,5 +5,8 @@
 <!-- kmind:agent-protocol:start -->
 ## KMind
 
-Follow **AGENTS.md** (KMind team knowledge protocol). Query `kmind_pack` before implementing shared modules/tables; capture closed decisions via KMind MCP. Prefer `.kmind-knowledge/` when present.
+Follow **AGENTS.md** (KMind team knowledge protocol: trigger table + negative list + 3-level fallback).
+Query `kmind_pack` with scenario words before implementing shared modules/tables (one `brief` call; skip if already recalled this session); capture closed decisions via `kmind_capture_suggest` → `kmind_capture`.
+If MCP tools are unavailable, use the CLI equivalents (`kmind pack "<scenario>" --detail brief`); as a last resort read `.kmind-knowledge/FEATURE_TREE.md` + `knowledge/` directly and say recall may be incomplete.
 <!-- kmind:agent-protocol:end -->
+

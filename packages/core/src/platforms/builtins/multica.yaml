@@ -1,0 +1,11 @@
+id: multica
+label: Multica
+versionRange: ">=0.6 <1.0"
+docsUrl: https://multica.ai
+install:
+  kind: sidecar-only
+  mcpConfigPath: "~/.multica/mcp.json"
+  format: json
+  mcpKeyPath: ["mcpServers"]
+verify:
+  command: ["multica", "--version"]

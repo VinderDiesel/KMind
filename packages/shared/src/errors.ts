@@ -8,6 +8,7 @@ export const ErrorCategoryEnum = z.enum([
   'INDEX_ERROR',
   'CONFIG_ERROR',
   'ADAPTER_ERROR',
+  'RECALL_GATE',
 ]);
 export type ErrorCategory = z.infer<typeof ErrorCategoryEnum>;
 

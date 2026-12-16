@@ -16,6 +16,11 @@ export { BlobStore } from './storage/blob-store.js';
 export { FieldEncryption } from './storage/encryption.js';
 
 export { loadOntology, saveOntology } from './ontology/ontology-loader.js';
+export { DEFAULT_ONTOLOGY } from './ontology/default-ontology.js';
+export {
+  syncBuiltinOntology,
+  type SyncOntologyResult,
+} from './ontology/sync-builtin-classes.js';
 export { OntologyRegistry } from './ontology/ontology-registry.js';
 export {
   AssetTypeRegistry,
@@ -68,6 +73,10 @@ export {
   type CaptureQualityOptions,
 } from './compiler/capture-quality.js';
 export {
+  normalizeApplicability,
+  type ApplicabilityInput,
+} from './compiler/applicability.js';
+export {
   buildCaptureSuggestions,
   type CaptureSuggestInput,
   type CaptureSuggestDeps,
@@ -101,11 +110,17 @@ export {
 export {
   buildProtocolReceipt,
   evaluateRecentRecall,
+  readSearchQueryLogWindow,
   RECENT_RECALL_WINDOW_MS,
   type ProtocolReceipt,
   type ProtocolViolation,
   type RecentRecall,
 } from './query/protocol-receipt.js';
+export {
+  assertProjectRecallGate,
+  isAutoReviewPolicyDefined,
+  buildRecallGateError,
+} from './query/recall-gate.js';
 export {
   inferCodeRootFromVault,
   anchorFileExists,
@@ -119,6 +134,15 @@ export {
   type RetireExpiredResult,
   type ExpiredAssetBrief,
 } from './lifecycle/retire-expired.js';
+export {
+  findDependents,
+  isDependentRelation,
+  DEPENDENT_RELATIONS,
+  type DependentRef,
+  type DependentRelation,
+  type DependencyRelationRow,
+  type DependencyStore,
+} from './lifecycle/dependents.js';
 export {
   isCurrent,
   isCurrentView,
@@ -154,9 +178,26 @@ export {
   type SearchResult,
 } from './query/engine.js';
 export {
+  createScopedQueryEngine,
+  fuseRrf,
+  titleJaccard,
+  type VaultHolder,
+  type ScopedQueryEngineOptions,
+  type SearchScope,
+} from './query/multi-vault.js';
+export type { VaultScopeLabel } from './query/types.js';
+export {
   buildContextPack,
   type BuildContextPackOptions,
 } from './query/context-pack.js';
+export {
+  enforcePackBudget,
+  packSerializedChars,
+  resolvePackMaxChars,
+  DEFAULT_PACK_MAX_CHARS,
+  PACK_BUDGET_MIN_CHARS,
+  PACK_BUDGET_MAX_CHARS,
+} from './query/pack-budget.js';
 export { hybridSearch } from './query/hybrid.js';
 export { parseGraphQuery } from './query/graph-parser.js';
 export {
@@ -175,6 +216,15 @@ export {
   GLOBAL_MAX_NODE_CAP,
   type GlobalGraph,
 } from './query/global-graph.js';
+export {
+  buildFusedGlobalGraph,
+  type BuildFusedGlobalGraphOptions,
+  type FusedEgoLink,
+  type FusedGlobalGraph,
+  type FusedGlobalNode,
+  type FusedGraphSource,
+  type FusedVaultLabel,
+} from './query/multi-vault-graph.js';
 
 export { runHealthCheck, type HealthReport } from './health/checker.js';
 export type { HealthIssue } from './health/rules/expiry.js';
@@ -198,6 +248,89 @@ export type {
   McpConfigTemplate,
   LifecycleHookConfig,
 } from './adapters/types.js';
+
+export {
+  expandUserPath,
+  kmindHomeDir,
+  builtinsDir,
+  userPlatformsDir,
+  loadPlatformRegistry,
+  getPlatformDescriptor,
+  detectPlatform,
+  assertPlatformDetected,
+  mergePlatformMcpConfig,
+  removeMcpKeys,
+  parseConfig,
+  serializeConfig,
+  resolveInstallTargets,
+  tomlHasSection,
+  KMIND_SERVER_KEY,
+  pluginLedgerPath,
+  loadPluginLedger,
+  savePluginLedger,
+  upsertPluginLedgerEntry,
+  removePluginLedgerEntry,
+  buildKmindMcpEntry,
+  installPlatform,
+  uninstallPlatform,
+  doctorPlatform,
+  doctorAllPlatforms,
+  listPlatforms,
+  copyDir,
+  listSkillNames,
+  copySkillsToDir,
+  KMIND_SECTION_START,
+  KMIND_SECTION_END,
+  RULES_SECTION_LEDGER_KEY,
+  upsertKmindSection,
+  stripKmindSection,
+  type HomedirOptions,
+  type DetectResult,
+  type McpServerEntry,
+  type MergeMcpOptions,
+  type MergeMcpResult,
+  type BuildKmindMcpEntryOptions,
+  type InstallPlatformOptions,
+  type InstallPlatformResult,
+  type UninstallPlatformOptions,
+  type UninstallPlatformResult,
+  type DoctorCode,
+  type DoctorCheck,
+  type DoctorReport,
+  type DoctorOptions,
+  type PlatformListRow,
+} from './platforms/index.js';
+
+export {
+  runIngest,
+  sessionIdFromPath,
+  readSessionText,
+  loadIngestState,
+  saveIngestState,
+  upsertIngestWatermark,
+  getIngestWatermark,
+  ingestStatePath,
+  redactSecrets,
+  summarizeRedactions,
+  parseSessionByFormat,
+  parsePlainJsonl,
+  parseAcpJsonl,
+  parseClaudeJsonl,
+  parseCodexJsonl,
+  parseDshJsonl,
+  evaluateSessionFilters,
+  type IngestRunOptions,
+  type IngestReport,
+  type IngestItem,
+  type IngestSkip,
+  type IngestPolicy,
+  type RedactResult,
+  type RedactionCounts,
+  type RedactionType,
+  type ParseSessionOptions,
+  type FilterOptions,
+  type FilterResult,
+} from './ingest/index.js';
 
 export {
   parseCron,
@@ -225,6 +358,23 @@ export {
   type AdapterRunState,
 } from './schedule/state.js';
 export {
+  SCHEDULE_JOB_IDS,
+  ScheduleRegistrySchema,
+  ScheduleRegistryEntrySchema,
+  scheduleRegistryDir,
+  scheduleRegistryPath,
+  daemonPidPath,
+  daemonLogPath,
+  loadScheduleRegistry,
+  saveScheduleRegistry,
+  installScheduleEntry,
+  uninstallScheduleEntry,
+  listScheduleRegistry,
+  type ScheduleJobId,
+  type ScheduleRegistry,
+  type ScheduleRegistryEntry,
+} from './schedule/registry.js';
+export {
   evolutionQueuePath,
   loadEvolutionQueue,
   saveEvolutionQueue,
@@ -232,6 +382,13 @@ export {
   updateEvolutionTodoStatus,
   type EvolutionScanResult,
 } from './schedule/evolution-queue.js';
+export {
+  runProjectOrganize,
+  type OrganizeMode,
+  type ProjectOrganizeDeps,
+  type ProjectOrganizeOptions,
+  type ProjectOrganizeReport,
+} from './schedule/organize.js';
 
 export {
   selectModules,
@@ -247,6 +404,13 @@ export {
   applyBootstrapPlanToFeatureTree,
   BOOTSTRAP_TREE_START,
   BOOTSTRAP_TREE_END,
+  FEATURE_TREE_FILENAME,
+  FEATURE_TREE_SHARD_DIRNAME,
+  FEATURE_TREE_MAX_LINES,
+  markFeatureTreeTaskDone,
+  loadFeatureTreeText,
+  loadFeatureTreeTextFromPath,
+  shardFeatureTree,
   bootstrapProgressPath,
   loadBootstrapProgress,
   saveBootstrapProgress,
@@ -295,7 +459,10 @@ export {
   type SearchQueryLogKind,
 } from './observability/search-query-log.js';
 export { summarizeSearchQueryLogs } from './observability/recall-stats.js';
-export { appendRecallFeedback } from './observability/recall-feedback.js';
+export {
+  appendRecallFeedback,
+  loadRecentRecallFeedback,
+} from './observability/recall-feedback.js';
 export {
   createCaptureProposal,
   loadCaptureProposal,
@@ -310,6 +477,7 @@ export { traceLifecycle } from './observability/trace.js';
 // ADR-005: LLM providers + evidence-grounded knowledge build.
 export * from './llm/index.js';
 export * from './knowledge-build/index.js';
+export * from './eval/index.js';
 
 // Personal experience library (global vault: language → industry → cards).
 export {
@@ -333,6 +501,11 @@ export {
   digestCandidateIds,
   type CreateExperienceCandidateInput,
 } from './experience/candidates.js';
+export {
+  RECALL_GAP_THRESHOLD,
+  maybeStageMissingContentCandidate,
+  type RecallGapResult,
+} from './experience/recall-gap.js';
 export {
   experienceDigestsDir,
   buildExperienceDigest,
@@ -383,6 +556,16 @@ export {
 } from './experience/mine-cursor.js';
 export { draftFromGitChangeUnit } from './experience/mine-draft.js';
 export {
+  PATTERN_TRANSFERABLE_TYPES,
+  isPatternTransferableType,
+  extractPatternSections,
+  assessPatternContract,
+  patternMetadataFromContent,
+  buildPatternSearchBlob,
+  classifyExperienceDraft,
+  scenarioMatchBoost,
+} from './experience/pattern-contract.js';
+export {
   reviewMinedDraft,
   reviewAutoDraft,
   isPendingMineDraft,
@@ -394,9 +577,11 @@ export {
   registerMineRepo,
   unregisterMineRepo,
   listMineRepos,
+  discoverMineRepos,
   runExperienceMine,
   type ExperienceMineDeps,
   type RunExperienceMineOptions,
+  type DiscoverMineReposOptions,
 } from './experience/mine-run.js';
 export {
   confirmExperienceDrafts,

@@ -28,7 +28,14 @@ export interface SearchQuery {
    * Injected judge. `null` forces rules. Omit to load the artifact when present.
    */
   judge?: FreshnessJudge | null;
+  /**
+   * When false, skip appendSearchQueryLog (scoped dual-vault parent logs once).
+   * Default true.
+   */
+  auditLog?: boolean;
 }
+
+export type VaultScopeLabel = 'project' | 'personal';
 
 export interface SearchResult {
   asset: KnowledgeAsset;
@@ -37,6 +44,10 @@ export interface SearchResult {
   highlights?: string[];
   /** True when an exact id lookup is outside the current or as-of view. */
   stale?: boolean;
+  /** Which vault produced this hit when using scoped dual-vault search. */
+  vault?: VaultScopeLabel;
+  /** Absolute vault root path for attribution. */
+  vaultRoot?: string;
 }
 
 export interface QueryEngine {

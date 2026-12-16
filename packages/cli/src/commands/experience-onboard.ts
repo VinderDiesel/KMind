@@ -1,4 +1,5 @@
-import { assertValidCron } from '@kmind/core';
+import { assertValidCron, discoverMineRepos, registerMineRepo } from '@kmind/core';
+import path from 'node:path';
 import type { AppContext } from '../context.js';
 import { isInteractive } from '../prompt/interactive.js';
 import { promptAutoReviewRubric } from './auto-review-prompt.js';
@@ -25,6 +26,7 @@ export interface ExperienceOnboardResult {
     embedding: boolean;
     schedule: boolean;
     mine: boolean;
+    mineSources?: boolean;
     syncConfirm: boolean;
     autoReview: boolean;
   };
@@ -43,6 +45,7 @@ export async function runExperienceOnboardWizard(
     embedding: false,
     schedule: false,
     mine: false,
+    mineSources: false,
     syncConfirm: false,
     autoReview: false,
   };
@@ -115,6 +118,17 @@ export async function runExperienceOnboardWizard(
     say('[kmind] 跳过 Mine → lookbackDays=30 llmPreferred=true minConfidence=0.55');
   }
 
+  const wantSources = await prompter.confirm(
+    '登记本地挖掘来源（git 仓路径，或扫描目录发现含 .kmind-knowledge 的仓）？',
+    { defaultValue: false },
+  );
+  if (wantSources) {
+    const ok = await configureMineSources(ctx, prompter);
+    configured.mineSources = ok;
+  } else {
+    say('[kmind] 跳过挖掘来源 → 稍后 `kmind experience mine register` 或 discover');
+  }
+
   // --- Sync confirm push ---
   const wantSync = await prompter.confirm(
     '配置确认草稿后是否自动 push 个人 Git？',
@@ -146,7 +160,7 @@ export async function runExperienceOnboardWizard(
   say('');
   say('[kmind] 首次配置完成。稍后可改：kmind llm provider / 编辑 config.yaml');
   say(
-    '[kmind] 下一步：kmind experience mine register --repo <path>；定时：kmind --personal schedule start --daemon',
+    '[kmind] 下一步：kmind schedule install --vault personal --jobs experience_mine --jobs experience_digest；kmind daemon install',
   );
 
   return { ran: true, configured };
@@ -245,6 +259,64 @@ async function configureSchedule(
   say(
     `[kmind] Schedule 已保存：enabled=${enabled} tick=${tickRaw}s digest=${digestCron.trim()} mine=${mineCron.trim()}`,
   );
+}
+
+async function configureMineSources(
+  ctx: AppContext,
+  prompter: LlmPrompter,
+): Promise<boolean> {
+  const useDiscover = await prompter.confirm(
+    '自动扫描目录发现项目仓（含 .kmind-knowledge/config.yaml）？选否则手动输入路径',
+    { defaultValue: true },
+  );
+  let repos: string[] = [];
+  if (useDiscover) {
+    const root = await prompter.text('扫描根目录', {
+      defaultValue: process.cwd(),
+    });
+    if (root === null) return false;
+    const depthRaw = await prompter.text('最大深度（0–8）', {
+      defaultValue: '4',
+      validate: (v) => {
+        const n = Number(v);
+        return Number.isInteger(n) && n >= 0 && n <= 8
+          ? null
+          : '请输入 0–8 的整数';
+      },
+    });
+    if (depthRaw === null) return false;
+    repos = await discoverMineRepos({
+      root: root.trim(),
+      depth: Number(depthRaw),
+    });
+    say(`[kmind] 发现 ${repos.length} 个候选仓`);
+    for (const r of repos) say(`  - ${r}`);
+  } else {
+    const paths = await prompter.text('仓库路径（逗号或换行分隔）', {
+      defaultValue: '',
+    });
+    if (paths === null) return false;
+    repos = paths
+      .split(/[\n,]+/)
+      .map((p) => p.trim())
+      .filter(Boolean)
+      .map((p) => path.resolve(p));
+  }
+  if (repos.length === 0) {
+    say('[kmind] 无来源可登记');
+    return false;
+  }
+  for (const repo of repos) {
+    try {
+      const { added } = await registerMineRepo(ctx.vault, repo);
+      say(`[kmind] ${added ? '已登记' : '已存在'} ${repo}`);
+    } catch (err) {
+      say(
+        `[kmind] 跳过 ${repo}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+  return true;
 }
 
 async function configureMine(

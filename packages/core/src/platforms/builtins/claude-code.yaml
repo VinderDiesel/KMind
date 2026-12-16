@@ -1,0 +1,15 @@
+id: claude-code
+label: Claude Code
+docsUrl: https://docs.anthropic.com/en/docs/claude-code
+install:
+  kind: config-inject
+  # Project-scoped registration only (global ~/.claude.json holds auth state —
+  # never touched). Run install from inside the target repo or pass --project-path.
+  projectMcpConfigPath: ".mcp.json"
+  format: json
+  mcpKeyPath: ["mcpServers"]
+skills:
+  dir: "~/.claude/skills"
+sessions: []
+verify:
+  command: ["claude", "--version"]

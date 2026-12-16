@@ -67,23 +67,30 @@ export const BUILTIN_ASSET_TYPES: AssetTypeDef[] = [
     kernel: true,
     label: '问题解决方案',
     legacyProfile: 'solution',
-    scaffold: `## 实现方式
+    scaffold: `## 适用场景
+## 适用边界
+## 实现方式
 ## 注意事项
 ## 红线规避
+## 验证方式
 `,
     guidance:
-      '针对 problem 的可执行方案。建议 links.solves → problem；写清步骤与边界。',
+      '针对 problem 的可执行方案。个人经验须含适用场景/边界便于按场景召回；建议 links.solves → problem。',
     classifyPatterns: ['fix', 'fixed', 'solution', 'resolve', '解决方案'],
   }),
   def({
     id: 'best_practice',
     label: '最佳实践',
     legacyProfile: 'feature',
-    scaffold: `## 实现方式
+    scaffold: `## 适用场景
+## 适用边界
+## 实现方式
 ## 注意事项
 ## 红线规避
+## 验证方式
 `,
-    guidance: '可复用约定：写清怎么做、边界、禁止项。',
+    guidance:
+      '可复用约定：写清适用场景、边界、做法与禁止项（个人经验按场景召回）。',
     classifyPatterns: ['best practice', 'recommend', '最佳实践'],
   }),
   def({
@@ -117,11 +124,18 @@ export const BUILTIN_ASSET_TYPES: AssetTypeDef[] = [
     id: 'pitfall',
     label: '踩坑记录',
     legacyProfile: 'solution',
-    scaffold: `## 现象
+    scaffold: `## 适用场景
+## 适用边界
+## 现象
 ## 根因
 ## 正确做法
+## 实现方式
+## 注意事项
+## 红线规避
+## 验证方式
 `,
-    guidance: '写可复现的坑与正确做法；避免空泛抱怨。',
+    guidance:
+      '写可复现的坑与正确做法；个人经验须含适用场景/边界，避免空泛抱怨。',
     classifyPatterns: ['pitfall', '踩坑', 'gotcha', 'bug', 'regression'],
   }),
   def({
@@ -149,5 +163,37 @@ export const BUILTIN_ASSET_TYPES: AssetTypeDef[] = [
 `,
     guidance: '团队流程固化；步骤可执行，含锚点或清单引用。',
     classifyPatterns: ['process', 'workflow', 'checklist', '流程规范'],
+  }),
+  def({
+    id: 'concept',
+    label: '项目概念',
+    kernel: false,
+    rules: [{ requireCodeCitation: true }],
+    scaffold: `## 定义
+## 易混淆对象
+## 状态与作用域
+## 工程映射
+## 关键约束
+## 验证入口
+`,
+    guidance:
+      '领域概念/字段语义/状态作用域：写清定义、易混淆对象、作用域边界与工程映射（须代码锚点）；约束要能被测试或运行证据核对。',
+    classifyPatterns: ['术语', '概念', '字段含义', '口径', '状态机', '语义'],
+  }),
+  def({
+    id: 'incident',
+    label: '事件/故障',
+    kernel: false,
+    scaffold: `## 事件概述
+## 时间线
+## 影响面
+## 根因
+## 证据
+## 关联经验
+## 验证方式
+`,
+    guidance:
+      '一次性事件/线上故障/事故记录：写清时间线、影响面、根因与证据；不写通用教训——可复用教训另建 pitfall/best_practice/problem_solution 并以 links 的 derives_from 指向本事件。',
+    classifyPatterns: ['incident', '事故', '故障', 'postmortem', '复盘', '宕机'],
   }),
 ];

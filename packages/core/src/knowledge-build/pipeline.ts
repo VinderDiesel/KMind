@@ -1,4 +1,5 @@
 import type {
+  AutoReviewPolicy,
   BootstrapPlan,
   DigTask,
   GeneratedKnowledgeCard,
@@ -56,6 +57,8 @@ export interface KnowledgeBuildOptions {
   force?: boolean;
   /** One LLM repair attempt when the quality gate rejects a card. */
   repair?: boolean;
+  /** Override vault `bootstrap.autoReview` (e.g. organize schedule job). */
+  autoReviewPolicy?: AutoReviewPolicy;
   onProgress?: (event: KnowledgeBuildProgressEvent) => void;
 }
 
@@ -480,6 +483,7 @@ async function buildOneTask(
               content: current.content,
               confidence: current.confidence ?? 0.7,
               llm: options.llm,
+              autoReviewPolicy: options.autoReviewPolicy,
             });
           } catch {
             // Capture already succeeded; leave card as draft without promote stamp.
@@ -662,12 +666,14 @@ async function stampBootstrapAutoReview(
     content: string;
     confidence: number;
     llm: LlmClient;
+    autoReviewPolicy?: AutoReviewPolicy;
   },
 ): Promise<void> {
   const asset = await deps.store.getAsset(input.assetId);
   if (!asset) return;
 
   const config = await deps.vault.getConfig();
+  const policy = input.autoReviewPolicy ?? config.bootstrap.autoReview;
   const review = await reviewAutoDraft({
     draft: {
       title: input.title,
@@ -676,7 +682,7 @@ async function stampBootstrapAutoReview(
       confidence: input.confidence,
       decidedBy: 'llm',
     },
-    policy: config.bootstrap.autoReview,
+    policy,
     llm: input.llm,
     assetTypes: deps.assetTypes,
     judgeRole: '项目知识库 Bootstrap 自动审稿人',

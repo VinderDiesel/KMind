@@ -15,6 +15,9 @@ export interface SetupOptions {
   adapters?: string[];
   cwd?: string;
   vault?: string;
+  /** Persist ingest block (project mode). */
+  ingestPolicy?: 'off' | 'draft' | 'auto';
+  ingestSources?: Array<{ platform: string; glob: string; format: string }>;
 }
 
 /**
@@ -67,7 +70,13 @@ export async function cmdSetup(
     }
   }
 
-  await cmdInit(ctx, { project, cwd });
+  await cmdInit(ctx, {
+    project,
+    cwd,
+    linkExperience: false,
+    ingestPolicy: options.ingestPolicy,
+    ingestSources: options.ingestSources,
+  });
 
   for (const name of adapters) {
     await cmdAdaptersInstall(ctx, name, { project, cwd });

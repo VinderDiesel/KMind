@@ -40,6 +40,7 @@ describe('cmdInit --project', () => {
       evolver: {} as AppContext['evolver'],
       assetTypes: {} as AppContext['assetTypes'],
       adapters: [],
+      vaultScope: 'project',
     } as AppContext;
 
     const chunks: Buffer[] = [];
@@ -49,7 +50,12 @@ describe('cmdInit --project', () => {
       return true;
     }) as typeof process.stdout.write;
     try {
-      await cmdInit(ctx, { project: true, cwd: dir });
+      await cmdInit(ctx, {
+        project: true,
+        cwd: dir,
+        promptOrganize: false,
+        organizeMode: 'proposals',
+      });
     } finally {
       process.stdout.write = origWrite;
       store.close();
@@ -57,6 +63,8 @@ describe('cmdInit --project', () => {
 
     const vaultPath = path.join(dir, PROJECT_VAULT_DIRNAME);
     expect(existsSync(path.join(vaultPath, 'config.yaml'))).toBe(true);
+    const cfg = await createVault(vaultPath).getConfig();
+    expect(cfg.organize?.mode).toBe('proposals');
     expect(existsSync(path.join(vaultPath, '.gitignore'))).toBe(true);
     expect(existsSync(path.join(vaultPath, 'FEATURE_TREE.md'))).toBe(true);
     expect(existsSync(path.join(vaultPath, 'bootstrap-rules.yaml'))).toBe(true);
@@ -89,6 +97,7 @@ describe('cmdInit --project', () => {
       evolver: {} as AppContext['evolver'],
       assetTypes: {} as AppContext['assetTypes'],
       adapters: [],
+      vaultScope: 'project',
     } as AppContext;
 
     const vaultPath = path.join(dir, PROJECT_VAULT_DIRNAME);
@@ -110,6 +119,79 @@ describe('cmdInit --project', () => {
     ).toBe(sentinel);
   });
 
+  it('given ingest sources + policy when init project then persists config.ingest', async () => {
+    const homeVault = createVault(path.join(dir, 'home-vault'));
+    await homeVault.init();
+    const { SqliteStore } = await import('@kmind/core');
+    const store = new SqliteStore(homeVault.indexPath);
+    await store.migrate();
+    const ctx = {
+      vault: homeVault,
+      store,
+      json: true,
+      registry: {} as AppContext['registry'],
+      evolver: {} as AppContext['evolver'],
+      assetTypes: {} as AppContext['assetTypes'],
+      adapters: [],
+      vaultScope: 'project',
+    } as AppContext;
+
+    const origWrite = process.stdout.write.bind(process.stdout);
+    process.stdout.write = (() => true) as typeof process.stdout.write;
+    try {
+      await cmdInit(ctx, {
+        project: true,
+        cwd: dir,
+        promptOrganize: false,
+        organizeMode: 'off',
+        ingestPolicy: 'draft',
+        ingestSources: [
+          { platform: 'fake', glob: '~/fake/**/*.jsonl', format: 'plain-jsonl' },
+        ],
+      });
+    } finally {
+      process.stdout.write = origWrite;
+      store.close();
+    }
+    const cfg = await createVault(path.join(dir, PROJECT_VAULT_DIRNAME)).getConfig();
+    expect(cfg.ingest.policy).toBe('draft');
+    expect(cfg.ingest.enabled).toBe(true);
+    expect(cfg.ingest.sources.some((s) => s.platform === 'fake')).toBe(true);
+  });
+
+  it('given selectOrganize when init project then persists organize.mode', async () => {
+    const homeVault = createVault(path.join(dir, 'home-vault'));
+    await homeVault.init();
+    const { SqliteStore } = await import('@kmind/core');
+    const store = new SqliteStore(homeVault.indexPath);
+    await store.migrate();
+    const ctx = {
+      vault: homeVault,
+      store,
+      json: false,
+      registry: {} as AppContext['registry'],
+      evolver: {} as AppContext['evolver'],
+      assetTypes: {} as AppContext['assetTypes'],
+      adapters: [],
+      vaultScope: 'project',
+    } as AppContext;
+
+    const origWrite = process.stdout.write.bind(process.stdout);
+    process.stdout.write = (() => true) as typeof process.stdout.write;
+    try {
+      await cmdInit(ctx, {
+        project: true,
+        cwd: dir,
+        selectOrganize: async () => 'auto',
+      });
+    } finally {
+      process.stdout.write = origWrite;
+      store.close();
+    }
+    const cfg = await createVault(path.join(dir, PROJECT_VAULT_DIRNAME)).getConfig();
+    expect(cfg.organize?.mode).toBe('auto');
+  });
+
   it('given no git when init project then throws', async () => {
     const bare = mkdtempSync(path.join(tmpdir(), 'kmind-init-bare-'));
     mkdirSync(path.join(bare, 'subdir'), { recursive: true });
@@ -126,6 +208,7 @@ describe('cmdInit --project', () => {
       evolver: {} as AppContext['evolver'],
       assetTypes: {} as AppContext['assetTypes'],
       adapters: [],
+      vaultScope: 'project',
     } as AppContext;
 
     await expect(

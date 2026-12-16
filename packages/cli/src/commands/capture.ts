@@ -1,5 +1,6 @@
 import path from 'node:path';
 import {
+  assertProjectRecallGate,
   assessCaptureQuality,
   assessOverviewChildrenDepth,
   assessProjectCoverage,
@@ -9,6 +10,9 @@ import {
   inferCodeRootFromVault,
   isOverviewTitle,
   markBootstrapProgressTask,
+  markFeatureTreeTaskDone,
+  shardFeatureTree,
+  normalizeApplicability,
   resolveBootstrapCandidateType,
   sanitizeTitle,
 } from '@kmind/core';
@@ -38,8 +42,18 @@ export async function cmdCapture(
     related?: string;
     /** JSON array of { id, relation } typed links. */
     links?: string;
+    /** Comma-separated incident asset ids -> links derives_from. */
+    incident?: string;
     /** Mark DigTask done in bootstrap progress after successful capture. */
     bootstrapTask?: string;
+    /** Comma-separated applicability paths -> metadata.applicability.paths. */
+    appliesTo?: string;
+    /** Comma-separated applicability versions -> metadata.applicability.versions. */
+    versionRange?: string;
+    /** Comma-separated excluded scopes -> metadata.applicability.excluded. */
+    excluded?: string;
+    /** Full applicability JSON (condition/paths/versions/environments/excluded). */
+    applicability?: string;
   },
 ): Promise<void> {
   const blob = new BlobStore(ctx.vault.rawDir);
@@ -79,9 +93,37 @@ export async function cmdCapture(
       ctx.json,
     );
   }
+  try {
+    await assertProjectRecallGate(ctx.vault, ctx.store, project);
+  } catch (err) {
+    fail(
+      err instanceof KMindError
+        ? err
+        : new KMindError(String(err), {
+            category: 'RECALL_GATE',
+            severity: 'medium',
+            retryable: true,
+            suggestion: `kmind_pack "<场景词>" --project ${project}`,
+          }),
+      ctx.json,
+    );
+  }
   const anchors = parseAnchorsOption(options.anchors);
   const related = parseRelatedOption(options.related);
-  const links = parseLinksOption(options.links);
+  const incidentIds = (() => {
+    try {
+      return parseIncidentOption(options.incident);
+    } catch (err) {
+      return fail(err, ctx.json);
+    }
+  })();
+  const links = mergeIncidentLinks(parseLinksOption(options.links), incidentIds);
+  const applicability = normalizeApplicability({
+    appliesTo: options.appliesTo,
+    versionRange: options.versionRange,
+    excluded: options.excluded,
+    applicability: options.applicability,
+  });
   const peers = await ctx.store.queryAssets({ project, limit: 200 });
   const vaultConfig = await ctx.vault.getConfig();
   const bootstrapTask = options.bootstrapTask?.trim();
@@ -103,6 +145,7 @@ export async function cmdCapture(
       .map((a) => a.id),
     typeDef,
     strictTopic: vaultConfig.capture.strictTopic === true,
+    hasStructuredApplicability: Boolean(applicability),
     ...(bootstrapCandidateType
       ? {
           bootstrapCandidateType,
@@ -148,6 +191,7 @@ export async function cmdCapture(
       ...(anchors ? { anchors } : {}),
       ...(related ? { related } : {}),
       ...(links ? { links } : {}),
+      ...(applicability ? { metadata: { applicability } } : {}),
       timestamp: new Date().toISOString(),
     })}\n`,
   );
@@ -189,6 +233,17 @@ export async function cmdCapture(
         assetId: newest?.id,
       });
       bootstrapMarked = bootstrapTask;
+      // P1-7: keep FEATURE_TREE dig rows in sync without another rebuild.
+      try {
+        await markFeatureTreeTaskDone(
+          ctx.vault.root,
+          bootstrapTask,
+          newest?.id,
+        );
+        await shardFeatureTree(ctx.vault.root);
+      } catch {
+        /* tree sync is best-effort */
+      }
     } catch {
       /* mark is best-effort — capture success stands */
     }
@@ -202,6 +257,7 @@ export async function cmdCapture(
       anchors: anchors ?? [],
       related: related ?? [],
       links: links ?? [],
+      ...(applicability ? { applicability } : {}),
       compile: result,
       coverage: {
         complete: coverage.complete,
@@ -237,6 +293,43 @@ export function parseLinksOption(raw?: string) {
   } catch {
     return undefined;
   }
+}
+
+/** Parse `--incident` comma/space-separated incident asset ids. */
+export function parseIncidentOption(raw?: string): string[] | undefined {
+  if (!raw?.trim()) return undefined;
+  const ids = raw
+    .split(/[,;\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (ids.length === 0) return undefined;
+  const invalid = ids.filter((id) => !KnowledgeAssetIdPattern.test(id));
+  if (invalid.length > 0) {
+    throw new KMindError(`invalid incident ids: ${invalid.join(', ')}`, {
+      category: 'CAPTURE_ERROR',
+      severity: 'medium',
+      retryable: true,
+      suggestion: 'incident ids must be k-YYYY-MM-DD-NNN',
+    });
+  }
+  return [...new Set(ids)];
+}
+
+/** Merge incident ids as derives_from links, deduplicated by id+relation. */
+export function mergeIncidentLinks<T extends { id: string; relation: string }>(
+  base: T[] | undefined,
+  incidentIds: string[] | undefined,
+): T[] | undefined {
+  if (!incidentIds || incidentIds.length === 0) return base;
+  const out: T[] = [...(base ?? [])];
+  const seen = new Set(out.map((l) => `${l.id}|${l.relation}`));
+  for (const id of incidentIds) {
+    const key = `${id}|derives_from`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ id, relation: 'derives_from' } as T);
+  }
+  return out;
 }
 
 /** Parse `--related` comma/space-separated asset ids. */

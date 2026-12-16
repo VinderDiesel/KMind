@@ -50,7 +50,7 @@ describe('kmind_capture bootstrapTask', () => {
     await vault.init();
     store = new SqliteStore(vault.indexPath);
     await store.migrate();
-    const engine = createQueryEngine(store, vault);
+    const engine = createQueryEngine(vault, store);
     ctx = { vault, engine, store, autoApprove: ['kmind_capture'] };
   });
 

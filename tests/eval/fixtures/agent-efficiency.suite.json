@@ -1,0 +1,74 @@
+{
+  "version": "1",
+  "name": "agent-efficiency",
+  "description": "WS-3 触发协议行 × eval + P0-4 空手救援用例（fixture vault: tests/eval/eval-fixtures.ts）。CI 门禁：kmind eval run --suite 本文件。",
+  "thresholds": {
+    "focusHitRate": 0.6,
+    "maxAvgPackChars": 8000,
+    "emptyWithGuidanceRate": 1
+  },
+  "cases": [
+    {
+      "id": "trigger-new-module",
+      "query": "buildContextPack 组装 预算",
+      "asOf": "2026-10-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": ["k-2026-09-01-001"],
+      "expectedAnchors": ["packages/core/src/query/context-pack.ts#buildContextPack"],
+      "tags": ["trigger", "new-module"],
+      "notes": "信号：新建模块/写计划前查既有决策（架构卡+锚点）"
+    },
+    {
+      "id": "trigger-error-symptom",
+      "query": "预算裁剪 踩坑",
+      "asOf": "2026-10-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": ["k-2026-09-01-003"],
+      "expectedAnchors": [],
+      "tags": ["trigger", "symptom"],
+      "notes": "信号：同一错误第二次出现 → 按症状词查 pitfall"
+    },
+    {
+      "id": "trigger-user-question",
+      "query": "披露预算 口径 是什么",
+      "asOf": "2026-10-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": ["k-2026-09-01-002"],
+      "expectedAnchors": [],
+      "tags": ["trigger", "qa"],
+      "notes": "信号：用户问「以前怎么定/是什么口径」→ concept"
+    },
+    {
+      "id": "trigger-personal-pattern",
+      "query": "增量吸收 watermark 大库更新",
+      "asOf": "2026-11-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": ["k-2026-10-15-004"],
+      "expectedAnchors": [],
+      "tags": ["trigger", "pattern"],
+      "notes": "信号：性能/增量类实现套路（模式卡 best_practice）"
+    },
+    {
+      "id": "empty-rescue-1",
+      "query": "kubernetes ingress 灰度 发布",
+      "type": "outcome",
+      "asOf": "2026-10-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [],
+      "expectedAnchors": [],
+      "tags": ["empty", "rescue"],
+      "notes": "空手用例：库内无 outcome 卡，必须返回 nextActions（emptyWithGuidanceRate）"
+    },
+    {
+      "id": "empty-rescue-2",
+      "query": "zzz-完全不存在的场景词甲乙丙",
+      "type": "outcome",
+      "asOf": "2026-10-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [],
+      "expectedAnchors": [],
+      "tags": ["empty", "rescue"],
+      "notes": "空手用例：乱词也必须带救援指引"
+    }
+  ]
+}

@@ -264,4 +264,52 @@ describe('compile pipeline root gates', () => {
     expect(all[0]?.title).toBe('Stable id v2');
     store.close();
   });
+
+  it('given manual capture with applicability when compiled then metadata stays readable', async () => {
+    const vault = createVault(dir);
+    await vault.init();
+    const store = new SqliteStore(vault.indexPath);
+    await store.migrate();
+    const registry = new OntologyRegistry();
+    registry.load(await loadOntology(vault.ontologyDir));
+
+    const manualDir = path.join(vault.rawDir, 'manual');
+    mkdirSync(manualDir, { recursive: true });
+    writeFileSync(
+      path.join(manualDir, 'applicability.jsonl'),
+      `${JSON.stringify({
+        role: 'user',
+        title: 'path.join 适用边界',
+        type: 'best_practice',
+        project: 'kmind',
+        content: QUALITY_BODY,
+        metadata: {
+          applicability: {
+            condition: '仅当路径来自 runtime 数据',
+            paths: ['packages/core/src/**'],
+            versions: ['>=1.0'],
+            excluded: ['fixtures'],
+          },
+        },
+        timestamp: '2026-10-20T12:00:00.000Z',
+      })}\n`,
+    );
+
+    const pipeline = createPipeline(vault, { sqlite: store, registry });
+    const result = await pipeline.run({
+      incremental: false,
+      force: true,
+      minConfidence: 0.99,
+    });
+    expect(result.created).toBe(1);
+    const [asset] = await store.queryAssets({ limit: 10 });
+    const applicability = asset?.metadata?.applicability as
+      | { condition?: string; paths?: string[]; versions?: string[]; excluded?: string[] }
+      | undefined;
+    expect(applicability?.condition).toBe('仅当路径来自 runtime 数据');
+    expect(applicability?.paths).toEqual(['packages/core/src/**']);
+    expect(applicability?.versions).toEqual(['>=1.0']);
+    expect(applicability?.excluded).toEqual(['fixtures']);
+    store.close();
+  });
 });

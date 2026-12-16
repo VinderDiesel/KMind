@@ -1,4 +1,7 @@
 import { KnowledgeAssetIdPattern, type KnowledgeAsset } from '@kmind/shared';
+import path from 'node:path';
+import { promises as fs, constants as fsConstants } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import type { FreshnessJudge } from '@kmind/freshness-judge';
 import type { Vault } from '../storage/vault.js';
 import { SqliteStore } from '../storage/sqlite-store.js';
@@ -7,6 +10,7 @@ import { fulltextSearch } from './fulltext.js';
 import { semanticSearch } from './semantic.js';
 import { graphNeighborhoodSearch, graphQuery } from './graph.js';
 import { hybridSearch } from './hybrid.js';
+import { scenarioMatchBoost } from '../experience/pattern-contract.js';
 import type { QueryEngine, SearchQuery, SearchResult } from './types.js';
 import { getProblemStatus } from './problem-status.js';
 import { inferCodeRootFromVault } from './anchor-fs.js';
@@ -29,6 +33,35 @@ export interface QueryEngineOptions {
 /**
  * Create a hybrid query engine bound to a vault.
  */
+/**
+ * Channel self-probe for Agents (P0-2 three-level fallback):
+ * which invocation path is usable from this vault right now.
+ * - `cli`: kmind binary on PATH and the vault is writable
+ * - `rawFiles`: vault `knowledge/` directory exists (last-resort direct read)
+ */
+export async function probeChannels(
+  vaultRoot: string,
+): Promise<{ mcp: boolean; cli: boolean; rawFiles: boolean }> {
+  let cli = false;
+  try {
+    const which = spawnSync('which', ['kmind'], { timeout: 3000 });
+    if (which.status === 0) {
+      await fs.access(vaultRoot, fsConstants.W_OK);
+      cli = true;
+    }
+  } catch {
+    cli = false;
+  }
+  let rawFiles = false;
+  try {
+    const st = await fs.stat(path.join(vaultRoot, 'knowledge'));
+    rawFiles = st.isDirectory();
+  } catch {
+    rawFiles = false;
+  }
+  return { mcp: true, cli, rawFiles };
+}
+
 export function createQueryEngine(
   vault: Vault,
   existingStore?: SqliteStore,
@@ -73,13 +106,17 @@ export function createQueryEngine(
         const graph = await graphNeighborhoodSearch(store, seedIds, 1);
         const fused = hybridSearch({ fulltext, semantic, graph })
           .map((r) => {
+            let score = r.score;
             if (r.asset.source.terminal === 'manual') {
-              return { ...r, score: r.score * 1.35 };
+              score *= 1.35;
             }
             if (r.asset.source.rawPath.startsWith('sessions/')) {
-              return { ...r, score: r.score * 0.55 };
+              score *= 0.55;
             }
-            return r;
+            if (q.query) {
+              score *= scenarioMatchBoost(q.query, r.asset);
+            }
+            return { ...r, score };
           })
           .sort((a, b) => b.score - a.score);
         results = omitPendingMineDrafts(
@@ -96,23 +133,25 @@ export function createQueryEngine(
         ).slice(0, limit);
         return results;
       } finally {
-        await appendSearchQueryLog(vault.auditDir, {
-          kind: 'search',
-          query: trimmed,
-          project: q.project,
-          type: q.type,
-          limit,
-          resultCount: results.length,
-          topHits: results.slice(0, 5).map((r) => ({
-            id: r.asset.id,
-            score: r.score,
-            matchedBy: r.matchedBy,
-            title: r.asset.title,
-          })),
-          empty: results.length === 0,
-          latencyMs: Date.now() - started,
-          source: q.source ?? 'engine',
-        });
+        if (q.auditLog !== false) {
+          await appendSearchQueryLog(vault.auditDir, {
+            kind: 'search',
+            query: trimmed,
+            project: q.project,
+            type: q.type,
+            limit,
+            resultCount: results.length,
+            topHits: results.slice(0, 5).map((r) => ({
+              id: r.asset.id,
+              score: r.score,
+              matchedBy: r.matchedBy,
+              title: r.asset.title,
+            })),
+            empty: results.length === 0,
+            latencyMs: Date.now() - started,
+            source: q.source ?? 'engine',
+          });
+        }
       }
     },
 
@@ -140,6 +179,7 @@ export function createQueryEngine(
         assetCount: await store.countAssets(),
         lastCompileAt: await store.getLastCompileTime(),
         compileState: await store.getCompileState(),
+        channels: await probeChannels(vault.root),
       };
     },
 
@@ -164,6 +204,7 @@ export function createQueryEngine(
         judge,
         filterStale: opts.filterStale ?? runtime.filterStale,
         modelConfidence: opts.modelConfidence ?? runtime.modelConfidence,
+        featureTreePath: path.join(vault.root, 'FEATURE_TREE.md'),
       };
       try {
         const config = await vault.getConfig();
@@ -196,18 +237,20 @@ export function createQueryEngine(
           title: a.title,
         })),
       ];
-      await appendSearchQueryLog(vault.auditDir, {
-        kind: 'pack',
-        query: queryEcho,
-        project: opts.project,
-        type: opts.type,
-        resultCount: (pack.focus ? 1 : 0) + pack.alternatives.length,
-        topHits,
-        empty: !pack.focus,
-        latencyMs: Date.now() - started,
-        source: opts.source ?? 'engine',
-        focusId: pack.focus?.id ?? null,
-      });
+      if (opts.auditLog !== false) {
+        await appendSearchQueryLog(vault.auditDir, {
+          kind: 'pack',
+          query: queryEcho,
+          project: opts.project,
+          type: opts.type,
+          resultCount: (pack.focus ? 1 : 0) + pack.alternatives.length,
+          topHits,
+          empty: !pack.focus,
+          latencyMs: Date.now() - started,
+          source: opts.source ?? 'engine',
+          focusId: pack.focus?.id ?? null,
+        });
+      }
       return pack;
     },
   };

@@ -1,9 +1,11 @@
-import { createQueryEngine } from '@kmind/core';
-import type { AppContext } from '../context.js';
+import { DEFAULT_PACK_MAX_CHARS, type SearchScope } from '@kmind/core';
+import { resolveScopeContext, type AppContext } from '../context.js';
 import { success } from '../exit.js';
+import { hint, id, muted, style, title, vaultTag } from '../style.js';
 
 /**
  * Build ADR-002 Context Pack (structured recall for Agents).
+ * Default: dual-vault (project + personal).
  */
 export async function cmdPack(
   ctx: AppContext,
@@ -14,44 +16,86 @@ export async function cmdPack(
     type?: string;
     depth?: number;
     neighborCap?: number;
+    /** Progressive disclosure tier: brief | standard | full (default standard). */
+    detail?: string;
+    /** Total serialized pack char budget (default by detail tier). */
+    maxChars?: number | string;
     includeStale?: boolean;
     asOf?: string;
+    scope?: SearchScope;
+    noExperience?: boolean;
+    vault?: string;
   },
 ): Promise<void> {
-  const engine = createQueryEngine(ctx.vault, ctx.store);
-  const pack = await engine.pack({
+  const scoped = await resolveScopeContext({
+    vault: options.vault,
+    json: ctx.json,
+    scope: options.scope,
+    noExperience: options.noExperience,
+  });
+  const detailArg = options.detail?.trim();
+  const detail =
+    detailArg === 'brief' || detailArg === 'standard' || detailArg === 'full'
+      ? detailArg
+      : undefined;
+  const rawMaxChars = options.maxChars;
+  const maxCharsNum =
+    rawMaxChars === undefined || rawMaxChars === ''
+      ? undefined
+      : Number(rawMaxChars);
+  const validMaxChars =
+    maxCharsNum !== undefined && Number.isFinite(maxCharsNum) && maxCharsNum > 0
+      ? maxCharsNum
+      : undefined;
+  const invalidMaxChars =
+    rawMaxChars !== undefined && rawMaxChars !== '' && validMaxChars === undefined;
+  const pack = await scoped.engine.pack({
     id: options.id,
     query: options.query,
     project: options.project,
     type: options.type as never,
     depth: options.depth,
     neighborCap: options.neighborCap,
+    ...(detail ? { detail } : {}),
+    ...(validMaxChars !== undefined ? { maxChars: validMaxChars } : {}),
     includeStale: options.includeStale,
     asOf: options.asOf,
     source: 'cli',
-  });
+    ...(options.scope ? { scope: options.scope } : {}),
+  } as Parameters<typeof scoped.engine.pack>[0]);
+  if (detailArg && !detail) {
+    pack.hints.push(`invalid detail=${detailArg}，已回落 standard`);
+  }
+  if (invalidMaxChars) {
+    pack.hints.push(
+      `invalid max_chars=${rawMaxChars}，已回落默认 ${DEFAULT_PACK_MAX_CHARS[detail ?? 'standard']}`,
+    );
+  }
   if (ctx.json) {
     success(pack, true);
     return;
   }
   if (!pack.focus) {
-    process.stdout.write(`No focus.\n${pack.hints.join('\n')}\n`);
+    process.stdout.write(
+      `${style.yellow('No focus.')}\n${pack.hints.map((h) => hint(h)).join('\n')}\n`,
+    );
     return;
   }
+  const tag = vaultTag(pack.focus.vault);
   process.stdout.write(
-    `Pack v${pack.version} focus=${pack.focus.id} ${pack.focus.title} (${pack.focus.type})\n`,
+    `${style.bold('Pack')} ${muted(`v${pack.version}`)} ${tag} focus=${id(pack.focus.id)} ${title(pack.focus.title)} ${muted(`(${pack.focus.type})`)}\n`,
   );
   process.stdout.write(
-    `  anchors=${pack.codeAnchors.length} neighbors=${pack.neighborhood?.nodes.length ?? 0} related=${pack.related.length} alts=${pack.alternatives.length}\n`,
+    `  ${muted(`anchors=${pack.codeAnchors.length} neighbors=${pack.neighborhood?.nodes.length ?? 0} related=${pack.related.length} alts=${pack.alternatives.length}`)}\n`,
   );
   if (pack.problemStatus) {
     process.stdout.write(
-      `  problemStatus=${pack.problemStatus.status} — ${pack.problemStatus.summary}\n`,
+      `  ${style.cyan('problemStatus')}=${pack.problemStatus.status} — ${pack.problemStatus.summary}\n`,
     );
   }
   for (const h of pack.hints) {
-    process.stdout.write(`  hint: ${h}\n`);
+    process.stdout.write(`  ${hint(`hint: ${h}`)}\n`);
   }
-  process.stdout.write('\n--- focus excerpt ---\n');
+  process.stdout.write(`\n${muted('--- focus excerpt ---')}\n`);
   process.stdout.write(`${pack.focus.bodyExcerpt}\n`);
 }

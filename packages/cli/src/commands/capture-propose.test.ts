@@ -58,6 +58,7 @@ describe('CLI capture-propose field passthrough', () => {
       assetTypes,
       adapters: [],
       json: true,
+      vaultScope: 'project',
     };
   });
 
@@ -178,9 +179,10 @@ describe('CLI capture-propose field passthrough', () => {
 
     const child = await store.getAsset(committed.assetId!);
     expect(child?.related).toContain(hubId);
-    expect(child?.metadata?.codeAnchors?.[0]?.file).toContain(
-      'capture-propose.ts',
-    );
+    const anchors = child?.metadata?.codeAnchors as
+      | Array<{ file?: string }>
+      | undefined;
+    expect(anchors?.[0]?.file).toContain('capture-propose.ts');
 
     const rawFiles = await fs.readdir(path.join(ctx.vault.rawDir, 'manual'));
     const latest = rawFiles.sort().at(-1)!;

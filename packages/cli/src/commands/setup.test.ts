@@ -90,6 +90,7 @@ describe('cmdSetup', () => {
       evolver: {} as AppContext['evolver'],
       assetTypes: {} as AppContext['assetTypes'],
       adapters: [mockCursorAdapter()],
+      vaultScope: 'personal',
     };
   });
 

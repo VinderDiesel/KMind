@@ -23,6 +23,10 @@ import {
 import { assessCaptureQuality } from '../compiler/capture-quality.js';
 import { sanitizeTitle } from '../compiler/title.js';
 import { ensureLanguageIndustry } from './taxonomy.js';
+import {
+  isPatternTransferableType,
+  patternMetadataFromContent,
+} from './pattern-contract.js';
 
 export interface CapturePersonalExperienceInput {
   content: string;
@@ -106,6 +110,7 @@ export async function capturePersonalExperience(
       .map((a) => a.id),
     typeDef,
     strictTopic: vaultConfig.capture.strictTopic === true,
+    personalPattern: isPatternTransferableType(input.type),
   });
   if (!quality.ok) {
     throw new KMindError(`quality_gate: ${quality.reasons.join('；')}`, {
@@ -114,9 +119,11 @@ export async function capturePersonalExperience(
       retryable: true,
       suggestion:
         quality.hints[0] ??
-        '补齐实现/注意/红线与适用边界；必要时先建语言/行业 hub',
+        '补齐实现/注意/红线与「## 适用场景」「## 适用边界」；必要时先建语言/行业 hub',
     });
   }
+
+  const patternMeta = patternMetadataFromContent(input.content);
 
   const blob = new BlobStore(vault.rawDir);
   const day = new Date().toISOString().slice(0, 10);
@@ -145,6 +152,7 @@ export async function capturePersonalExperience(
         language,
         industry,
         sourceKind: input.sourceKind ?? 'manual',
+        ...patternMeta,
       },
       tags,
       timestamp: new Date().toISOString(),
@@ -173,22 +181,34 @@ export async function capturePersonalExperience(
     .sort((a, b) => b.timestamp.localeCompare(a.timestamp))[0];
 
   // Ensure tags + tree metadata survived compile.
+  // Manual/agent captures that already passed the pattern quality gate are
+  // searchable immediately (reviewed); git mine drafts stay draft until confirm.
   if (asset) {
+    const sourceKind = input.sourceKind ?? 'manual';
+    const promote =
+      sourceKind === 'manual' ||
+      sourceKind === 'agent' ||
+      sourceKind === 'candidate';
     const meta = {
       ...asset.metadata,
       language,
       industry,
-      sourceKind: input.sourceKind ?? 'manual',
+      sourceKind,
+      ...patternMeta,
     };
     const nextTags = [
       ...new Set([...(asset.tags ?? []), ...tags]),
     ];
+    const nextStatus = promote ? ('reviewed' as const) : asset.status;
     if (
       JSON.stringify(asset.metadata) !== JSON.stringify(meta) ||
-      JSON.stringify(asset.tags) !== JSON.stringify(nextTags)
+      JSON.stringify(asset.tags) !== JSON.stringify(nextTags) ||
+      asset.status !== nextStatus ||
+      (input.confidence !== undefined && input.confidence !== asset.confidence)
     ) {
       const patched = {
         ...asset,
+        status: nextStatus,
         metadata: meta,
         tags: nextTags,
         confidence: input.confidence ?? asset.confidence,

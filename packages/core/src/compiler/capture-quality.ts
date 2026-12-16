@@ -1,4 +1,5 @@
 import type { AssetTypeDef, KnowledgeType } from '@kmind/shared';
+import { assessPatternContract } from '../experience/pattern-contract.js';
 
 export interface CaptureQualityOptions {
   title?: string;
@@ -24,6 +25,13 @@ export interface CaptureQualityOptions {
   /** DigTask.candidateType when capturing with bootstrapTask (hint only). */
   bootstrapCandidateType?: string;
   bootstrapTaskId?: string;
+  /**
+   * Personal experience transferable types must include 适用场景 / 适用边界
+   * so cards can be recalled by scenario during planning.
+   */
+  personalPattern?: boolean;
+  /** Structured applicability supplied via capture metadata (suppresses soft hint). */
+  hasStructuredApplicability?: boolean;
 }
 
 export interface CaptureQualityResult {
@@ -45,6 +53,14 @@ const FEATURE_LIKE: ReadonlySet<string> = new Set([
 const PROBLEM_TYPE = 'problem';
 const OUTCOME_TYPE = 'outcome';
 
+/** Types whose boundary/applicability is worth a soft hint when missing. */
+const APPLICABILITY_HINT_TYPES: ReadonlySet<string> = new Set([
+  'concept',
+  'pitfall',
+  'best_practice',
+  'problem_solution',
+]);
+
 /** Depth floor: incremental/default captures must clear this without user nagging. */
 const MIN_CHARS_FEATURE = 550;
 const MIN_CHARS_DEFAULT = 350;
@@ -58,7 +74,7 @@ const MAX_COMPONENT_BLOBS = 3;
 
 /** Allowed structural headings — do not count as extra “topics”. */
 const STRUCTURAL_H2 =
-  /^(实现方式|注意事项|红线规避|问题|决策|方案|取舍|结果|验证|适用边界|代码锚点|背景|权衡|implementation|cautions?|red\s*lines?|problem|decision|trade-?offs?|outcome|notes?)$/i;
+  /^(实现方式|注意事项|红线规避|适用场景|适用边界|验证方式|现象|根因|正确做法|问题|决策|方案|取舍|结果|验证|代码锚点|背景|权衡|定义|易混淆对象|状态与作用域|工程映射|关键约束|验证入口|事件概述|时间线|影响面|证据|关联经验|implementation|cautions?|red\s*lines?|problem|decision|trade-?offs?|outcome|notes?|scenario|boundary)$/i;
 
 /** Heading / keyword families that count as “明细” coverage. */
 const DETAIL_FAMILIES: Array<{ id: string; patterns: RegExp[]; label: string }> =
@@ -352,6 +368,24 @@ export function assessCaptureQuality(
     const task = options.bootstrapTaskId?.trim() || 'DigTask';
     hints.push(
       `Bootstrap ${task} 建议 type=${bootType}，当前为 ${type} — 按 DigPacket.candidateType 对齐或明示降级`,
+    );
+  }
+
+  if (options.personalPattern && !overview) {
+    const pattern = assessPatternContract(text, type);
+    reasons.push(...pattern.reasons);
+    hints.push(...pattern.hints);
+  }
+
+  if (
+    !overview &&
+    !options.personalPattern &&
+    !options.hasStructuredApplicability &&
+    APPLICABILITY_HINT_TYPES.has(type) &&
+    !/^##\s*适用边界/m.test(text)
+  ) {
+    hints.push(
+      '建议补「## 适用边界」或 metadata.applicability：写清前提、版本/路径范围与不适用条件',
     );
   }
 

@@ -36,6 +36,7 @@ describe('llm commands', () => {
       assetTypes,
       adapters: [],
       json: true,
+      vaultScope: 'project',
     };
     origWrite = process.stdout.write.bind(process.stdout);
   });

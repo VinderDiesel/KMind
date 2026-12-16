@@ -19,10 +19,11 @@ import {
   type VaultStatus,
 } from './api';
 import { GraphView } from './GraphView';
+import { StatsPanel, type StatsScope } from './StatsPanel';
 import { FocusMarkdown } from './FocusMarkdown';
 import { RELATION_COLOR, RELATION_LEGEND } from './relationColors';
 
-type ViewMode = 'ego' | 'global';
+type ViewMode = 'ego' | 'global' | 'stats';
 type HudTab = 'read' | 'extend' | 'health';
 
 function readFocusFromUrl(): string | null {
@@ -54,6 +55,7 @@ export function App() {
   const [showGraph, setShowGraph] = useState(false);
   const [showFarIssues, setShowFarIssues] = useState(false);
   const [projectFilter, setProjectFilter] = useState('');
+  const [scope, setScope] = useState<StatsScope>('project');
   const [graph, setGraph] = useState<EgoGraph | null>(null);
   const [egoIssues, setEgoIssues] = useState<HealthIssue[]>([]);
   const [egoByRule, setEgoByRule] = useState<Record<string, number>>({});
@@ -85,10 +87,15 @@ export function App() {
     setLoading(true);
     setError(null);
     try {
+      const scopeOption = { scope };
       const [g, h, asset] = await Promise.all([
-        fetchEgo(id, hop),
-        fetchEgoHealth(id, hop),
-        fetchAsset(id).catch(() => null),
+        fetchEgo(id, hop, 150, scopeOption),
+        fetchEgoHealth(id, hop, scopeOption).catch(() => ({
+          focusId: id,
+          issues: [] as HealthIssue[],
+          byRule: {} as Record<string, number>,
+        })),
+        fetchAsset(id, scopeOption).catch(() => null),
       ]);
       setGraph(g);
       setEgoIssues(h.issues);
@@ -101,15 +108,16 @@ export function App() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [scope]);
 
-  const loadGlobal = useCallback(async (project: string) => {
+  const loadGlobal = useCallback(async (project: string, graphScope: StatsScope) => {
     setLoading(true);
     setError(null);
     try {
       const g = await fetchGlobalGraph({
         cap: 300,
         project: project.trim() || undefined,
+        scope: graphScope,
       });
       setGraph(g);
       setEgoIssues([]);
@@ -126,9 +134,9 @@ export function App() {
     if (mode === 'ego' && focusId) {
       void loadFocus(focusId, depth);
     } else if (mode === 'global') {
-      void loadGlobal(projectFilter);
+      void loadGlobal(projectFilter, scope);
     }
-  }, [mode, focusId, depth, projectFilter, loadFocus, loadGlobal]);
+  }, [mode, focusId, depth, projectFilter, scope, loadFocus, loadGlobal]);
 
   useEffect(() => {
     if (mode !== 'ego' || !focusAsset?.project) {
@@ -360,6 +368,15 @@ export function App() {
     writeFocusToUrl(null);
   };
 
+  const switchToStats = () => {
+    setMode('stats');
+    setFocusId(null);
+    writeFocusToUrl(null);
+    if (!graph) {
+      void loadGlobal(projectFilter, scope);
+    }
+  };
+
   const issueCount =
     health?.totalIssueCount ?? health?.issueCount ?? 0;
 
@@ -389,6 +406,13 @@ export function App() {
             onClick={switchToGlobal}
           >
             Global
+          </button>
+          <button
+            type="button"
+            className={mode === 'stats' ? 'active' : ''}
+            onClick={switchToStats}
+          >
+            统计
           </button>
         </div>
         <div className="search-shell">
@@ -443,6 +467,26 @@ export function App() {
             </select>
           </label>
         )}
+        {mode !== 'ego' && (
+          <div className="scope-toggle" role="group" aria-label="库范围">
+            {(
+              [
+                ['project', '项目'],
+                ['personal', '个人'],
+                ['fusion', '融合'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={scope === id ? 'active' : ''}
+                onClick={() => setScope(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="meta-chip">
           <div className="chip" title="知识资产数量">
             assets <strong>{status?.assetCount ?? '—'}</strong>
@@ -482,30 +526,56 @@ export function App() {
       )}
       {graph && mode === 'global' && (
         <div className="shell-legend" aria-hidden>
-          <span>
-            <i className="dot problem" /> problem
-          </span>
-          <span>
-            <i className="dot hop0" /> type / linked
-          </span>
+          {graph.nodes.some((n) => n.vault === 'personal') ? (
+            <>
+              <span>
+                <i className="dot vault-project" /> 项目库
+              </span>
+              <span>
+                <i className="dot vault-personal" /> 个人库
+              </span>
+            </>
+          ) : (
+            <>
+              <span>
+                <i className="dot problem" /> problem
+              </span>
+              <span>
+                <i className="dot hop0" /> type / linked
+              </span>
+            </>
+          )}
           <span>
             <i className="dot code-anchor" /> code anchors
           </span>
           <span>
             <i className="dot health" /> health
           </span>
-          <span className="legend-note">Global · 全库巡检</span>
+          <span className="legend-note">
+            Global · {scope === 'fusion' ? '融合库' : scope === 'personal' ? '个人库' : '全库'}巡检
+          </span>
         </div>
       )}
 
       <div
         className={
-          mode === 'ego' && focusAsset && !showGraph
-            ? 'stage stage-compact'
-            : 'stage'
+          mode === 'stats'
+            ? 'stage stage-stats'
+            : mode === 'ego' && focusAsset && !showGraph
+              ? 'stage stage-compact'
+              : 'stage'
         }
       >
-        {mode === 'ego' && focusAsset && !showGraph ? (
+        {mode === 'stats' ? (
+          <StatsPanel
+            graph={graph}
+            scope={scope}
+            onScopeChange={setScope}
+            onOpenAsset={(id) => {
+              enterEgo(id);
+            }}
+          />
+        ) : mode === 'ego' && focusAsset && !showGraph ? (
           <div className="reader-main" aria-label="知识正文">
             <header className="reader-head">
               <h1>{focusAsset.title}</h1>
@@ -551,10 +621,11 @@ export function App() {
         )}
       </div>
 
-      <aside
-        className="hud"
-        aria-label={mode === 'global' ? '全库巡检面板' : '阅读与延伸面板'}
-      >
+      {mode !== 'stats' && (
+        <aside
+          className="hud"
+          aria-label={mode === 'global' ? '全库巡检面板' : '阅读与延伸面板'}
+        >
         {(mode === 'global' || !graph) && health && (
           <section className="panel vault-health-panel">
             <h2>Vault 巡检</h2>
@@ -1024,6 +1095,7 @@ export function App() {
           </>
         )}
       </aside>
+      )}
 
       {error && <div className="error-banner">{error}</div>}
     </div>

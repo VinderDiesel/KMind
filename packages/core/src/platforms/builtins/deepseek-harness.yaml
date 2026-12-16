@@ -1,0 +1,20 @@
+id: deepseek-harness
+label: DeepSeek Harness
+versionRange: ">=0.1 <1.0"
+docsUrl: https://github.com/deepseek-ai/DeepSeek-Harness
+install:
+  kind: cordis-patch
+  # dsh composes each profile from bundle layers + this patch array.
+  # Override the profile with `kmind plugin install deepseek-harness --profile web`.
+  mcpConfigPath: "~/.dsh/profiles/{profile}/cordis.patch.yml"
+  format: yaml
+  entryId: mcp-kmind
+  pluginName: "@deepseek-ai/dsh-mcp-client"
+sessions:
+  # dsh writes zstd-compressed v4 event streams (one zstd frame per batch):
+  # sessions/<slug>/[session-]<uuid>/session.v4.jsonl.zstd
+  - glob: "~/.dsh/sessions/**/session.v4.jsonl.zstd"
+    format: dsh-jsonl
+    projectFrom: none
+verify:
+  command: ["dsh", "--version"]

@@ -10,6 +10,10 @@ import { checkOntologyDrift } from './rules/ontology-drift.js';
 import { checkMissingCodeAnchors } from './rules/missing-code-anchors.js';
 import { checkSessionPollution } from './rules/session-pollution.js';
 import { checkCoverageQuality } from './rules/coverage-lint.js';
+import { checkMissingPatternScenario } from './rules/pattern-scenario.js';
+import { checkSummaryDensity } from './rules/summary-density.js';
+import { checkStaleDependents } from './rules/stale-dependents.js';
+import { checkIncidentLessons } from './rules/incident-lessons.js';
 
 export interface HealthReport {
   issues: HealthIssue[];
@@ -43,6 +47,10 @@ export async function runHealthCheck(
     ),
     ...checkSessionPollution(assets),
     ...checkCoverageQuality(assets),
+    ...checkMissingPatternScenario(assets),
+    ...checkSummaryDensity(assets),
+    ...checkStaleDependents(assets, relations, new Date()),
+    ...checkIncidentLessons(assets, relations),
   ];
 
   const checkedAt = new Date().toISOString();
@@ -71,7 +79,9 @@ function renderMarkdown(issues: HealthIssue[], checkedAt: string): string {
   for (const [rule, list] of byRule) {
     lines.push(`## ${rule}`, '');
     for (const i of list) {
-      lines.push(`- **[${i.severity}]** ${i.message}${i.assetId ? ` (\`${i.assetId}\`)` : ''}`);
+      lines.push(
+        `- **[${i.severity}]** ${i.message}${i.assetId ? ` (\`${i.assetId}\`)` : ''}${i.nextAction ? ` → \`${i.nextAction}\`` : ''}`,
+      );
     }
     lines.push('');
   }

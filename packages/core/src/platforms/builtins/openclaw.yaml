@@ -1,0 +1,18 @@
+id: openclaw
+label: OpenClaw
+versionRange: ">=0.9 <1.0"
+docsUrl: https://docs.openclaw.ai
+install:
+  kind: config-inject
+  mcpConfigPath: "~/.openclaw/mcp.json"
+  format: json
+  mcpKeyPath: ["mcpServers"]
+skills:
+  dir: "~/.openclaw/skills"
+  projectDir: ".openclaw/skills"
+sessions:
+  - glob: "~/.local/state/openclaw/sessions/**/*.jsonl"
+    format: claude-jsonl
+    projectFrom: cwd
+verify:
+  command: ["openclaw", "--version"]

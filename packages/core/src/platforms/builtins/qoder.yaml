@@ -1,0 +1,14 @@
+id: qoder
+label: Qoder
+docsUrl: https://qoder.com
+install:
+  kind: config-inject
+  mcpConfigPath: "~/.qoder/mcp.json"
+  format: json
+  mcpKeyPath: ["mcpServers"]
+sessions:
+  - glob: "~/.qoder/sessions/**/*.jsonl"
+    format: plain-jsonl
+    projectFrom: none
+verify:
+  command: ["qoder", "--version"]

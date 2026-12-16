@@ -75,7 +75,7 @@ describe('experience onboard wizard', () => {
   it('given all confirms false when run then marks setup completed', async () => {
     const result = await runExperienceOnboardWizard(ctx, {
       prompter: scripted({
-        confirm: [false, false, false, false, false],
+        confirm: [false, false, false, false, false, false],
       }),
     });
     expect(result.ran).toBe(true);
@@ -100,7 +100,7 @@ describe('experience onboard wizard', () => {
     // confirms: llm, embed?, embed.enabled, schedule, mine, sync
     const result = await runExperienceOnboardWizard(ctx, {
       prompter: scripted({
-        confirm: [false, true, true, false, false, false],
+        confirm: [false, true, true, false, false, false, false],
         text: ['bge-small', '512'],
       }),
     });
@@ -116,7 +116,7 @@ describe('experience onboard wizard', () => {
     // confirms: llm, embed, schedule, mine?, mine.llmPreferred, sync
     const result = await runExperienceOnboardWizard(ctx, {
       prompter: scripted({
-        confirm: [false, false, false, true, true, false],
+        confirm: [false, false, false, true, true, false, false],
         text: ['14', '0.6'],
       }),
     });
@@ -132,7 +132,7 @@ describe('experience onboard wizard', () => {
   it('given auto review answers when defined then enables promotion', async () => {
     const result = await runExperienceOnboardWizard(ctx, {
       prompter: scripted({
-        confirm: [false, false, false, false, false, true, true, false, false],
+        confirm: [false, false, false, false, false, false, true, true, false, false],
         text: ['只收可复用的工程经验，拒绝流水账', '0.75'],
       }),
     });
@@ -149,7 +149,7 @@ describe('experience onboard wizard', () => {
     const { DEFAULT_AUTO_REVIEW_RUBRIC } = await import('@kmind/shared');
     const result = await runExperienceOnboardWizard(ctx, {
       prompter: scripted({
-        confirm: [false, false, false, false, false, true, true, false, true],
+        confirm: [false, false, false, false, false, false, true, true, false, true],
         text: ['', '0.7'],
       }),
     });

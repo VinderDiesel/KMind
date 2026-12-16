@@ -1,0 +1,13 @@
+id: magpie
+label: Magpie
+versionRange: ">=0.1 <1.0"
+docsUrl: https://github.com/magpie-agent/magpie
+install:
+  # Gateway form: Magpie rewrites agent configs itself; KMind only registers
+  # the ledger entry so `plugin doctor` can report. No local files written.
+  kind: gateway
+  mcpConfigPath: "~/.magpie/mcp.json"
+  format: json
+  mcpKeyPath: ["mcpServers"]
+verify:
+  command: ["magpie", "--version"]

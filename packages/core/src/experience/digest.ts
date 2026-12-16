@@ -14,6 +14,7 @@ import { listExperienceCandidates } from './candidates.js';
 import { loadTaxonomy } from './taxonomy.js';
 import { loadPersonalSyncState } from './sync-state.js';
 import { isCurrent } from '../lifecycle/freshness.js';
+import { classifyExperienceDraft } from './pattern-contract.js';
 
 const DIGESTS_DIRNAME = 'experience-digests';
 
@@ -57,14 +58,21 @@ export async function buildExperienceDigest(
         ? asset.metadata.industry
         : undefined;
     if (asset.status === 'draft') {
+      const cls = classifyExperienceDraft(asset);
+      const severity =
+        cls.kind === 'incomplete'
+          ? 'high'
+          : cls.kind === 'pattern'
+            ? 'medium'
+            : 'low';
       items.push({
         kind: 'candidate',
-        severity: 'medium',
+        severity,
         language,
         industry,
         assetId: asset.id,
         title: asset.title,
-        message: `待确认草稿（mine/自动）${asset.metadata?.mineUnitId ? ` unit=${String(asset.metadata.mineUnitId)}` : ''}`,
+        message: `${cls.label}｜待确认草稿（mine/自动）${asset.metadata?.mineUnitId ? ` unit=${String(asset.metadata.mineUnitId)}` : ''}；晋升前须含「适用场景/适用边界」`,
         confidence: asset.confidence,
       });
     }

@@ -6,6 +6,8 @@ import {
   EvolutionQueueSchema,
   type EvolutionQueue,
   type EvolutionTodo,
+  type RecallCause,
+  type RecallFeedbackEntry,
 } from '@kmind/shared';
 import type { Vault } from '../storage/vault.js';
 import type { SqliteStore } from '../storage/sqlite-store.js';
@@ -13,6 +15,10 @@ import { runHealthCheck } from '../health/checker.js';
 import { inferCodeRootFromVault } from '../query/anchor-fs.js';
 import { assessProjectCoverage } from '../query/coverage.js';
 import { buildBootstrapPlanForVault } from '../bootstrap/vault-plan.js';
+import { loadRecentRecallFeedback } from '../observability/recall-feedback.js';
+
+/** Window used to triage recall feedback causes into evolution todos. */
+export const FEEDBACK_TRIAGE_WINDOW_HOURS = 168;
 
 /**
  * Path for persisted evolution todo queue under vault audit/.
@@ -121,21 +127,24 @@ export async function runEvolutionScan(
   for (const project of projects) {
     const report = assessProjectCoverage(assets, { project, codeRoot });
     for (const issue of report.issues) {
+      const isAnchor = issue.code.startsWith('broken_anchor');
       const id = todoId(
-        'coverage',
+        isAnchor ? 'anchor' : 'coverage',
         issue.code,
         `${project}:${issue.assetId ?? ''}:${issue.message}`,
       );
       const kept = preserved.get(id);
       upsert({
         id,
-        source: 'coverage',
+        source: isAnchor ? 'anchor' : 'coverage',
         severity: issue.severity,
         project,
         assetId: issue.assetId,
         code: issue.code,
         message: issue.message,
-        nextAction: report.nextActions[0],
+        nextAction: isAnchor
+          ? `更新 ${issue.assetId ?? '<asset>'} 的「## 代码锚点」（路径/符号已失效），或确认过期后 kmind_retire_expired；kmind_coverage 复验`
+          : report.nextActions[0],
         status: kept?.status ?? 'open',
         updatedAt: scannedAt,
       });
@@ -185,6 +194,82 @@ export async function runEvolutionScan(
     } catch {
       // Inventory failure must not abort coverage/health evolution scan.
     }
+  }
+
+  // Feedback attribution triage (diagnosis only): group recent caused feedback
+  // by (project, cause) into one feedback todo per group.
+  try {
+    const feedback = await loadRecentRecallFeedback(vault.auditDir, {
+      windowHours: FEEDBACK_TRIAGE_WINDOW_HOURS,
+    });
+    const groups = new Map<
+      string,
+      { project?: string; cause: RecallCause; entries: RecallFeedbackEntry[] }
+    >();
+    for (const entry of feedback) {
+      if (!entry.cause) continue;
+      const project = entry.project?.trim() || undefined;
+      const key = `${project ?? '_global'}|${entry.cause}`;
+      const group = groups.get(key);
+      if (group) {
+        group.entries.push(entry);
+      } else {
+        groups.set(key, {
+          project,
+          cause: entry.cause,
+          entries: [entry],
+        });
+      }
+    }
+    const severityByCause: Record<RecallCause, EvolutionTodo['severity']> = {
+      missing_content: 'high',
+      wrong_mapping: 'high',
+      retrieval: 'medium',
+      not_applied: 'medium',
+      schema: 'low',
+    };
+    for (const group of groups.values()) {
+      const { project, cause, entries } = group;
+      const id = todoId('feedback', cause, project ?? '');
+      const kept = preserved.get(id);
+      const latestAt = entries.reduce(
+        (max, e) => (e.timestamp > max ? e.timestamp : max),
+        entries[0]!.timestamp,
+      );
+      const sampleIds = [
+        ...new Set(
+          entries
+            .map((e) => e.focusId?.trim())
+            .filter((v): v is string => Boolean(v)),
+        ),
+      ].slice(0, 3);
+      const firstFocus = sampleIds[0] ?? '<focusId>';
+      const firstQuery =
+        entries.map((e) => e.query?.trim()).find(Boolean) ?? '<query>';
+      const projectLabel = project ?? '<project>';
+      const nextAction = feedbackNextAction({
+        cause,
+        query: firstQuery,
+        project: projectLabel,
+        focusId: firstFocus,
+      });
+      upsert({
+        id,
+        source: 'feedback',
+        severity: severityByCause[cause],
+        ...(project ? { project } : {}),
+        code: cause,
+        cause,
+        message: `Recall 归因 ${cause} ×${entries.length}（最近 ${latestAt}）— 样本：${
+          sampleIds.length > 0 ? sampleIds.join('、') : '(无 focusId)'
+        }`,
+        nextAction,
+        status: kept?.status ?? 'open',
+        updatedAt: scannedAt,
+      });
+    }
+  } catch {
+    // Feedback read failures must not abort health/coverage evolution scan.
   }
 
   // Keep preserved done/dismissed that disappeared from scan (history).
@@ -250,6 +335,26 @@ function emptyQueue(scannedAt: string): EvolutionQueue {
     items: [],
     summary: { open: 0, high: 0, medium: 0, low: 0, projects: 0 },
   });
+}
+
+function feedbackNextAction(input: {
+  cause: RecallCause;
+  query: string;
+  project: string;
+  focusId: string;
+}): string {
+  switch (input.cause) {
+    case 'missing_content':
+      return `kmind pack "${input.query}" → 补齐后 kmind capture --project ${input.project}；处理完 kmind evolution ack <id>`;
+    case 'wrong_mapping':
+      return `kmind pack --id ${input.focusId} --detail full 核对；建新卡 supersedes 旧卡（禁止改写旧卡）；ack`;
+    case 'retrieval':
+      return `核对标题/关键词/适用场景/related 挂图；调整后重跑 kmind pack 验证；ack`;
+    case 'not_applied':
+      return `kmind pack --id ${input.focusId} --detail full；补强实现方式/红线规避/验证方式；ack`;
+    case 'schema':
+      return `检查契约/Zod schema 并补测试；ack`;
+  }
 }
 
 function todoId(source: string, code: string, key: string): string {

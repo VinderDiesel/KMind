@@ -1,6 +1,14 @@
 import { z } from 'zod';
+import { RecallCauseEnum } from './recall-feedback.schema.js';
 
-export const EvolutionTodoSourceEnum = z.enum(['health', 'coverage', 'bootstrap']);
+export const EvolutionTodoSourceEnum = z.enum([
+  'health',
+  'coverage',
+  'bootstrap',
+  'feedback',
+  /** Dead code anchors discovered by coverage/pack (P1-5 repair queue). */
+  'anchor',
+]);
 export type EvolutionTodoSource = z.infer<typeof EvolutionTodoSourceEnum>;
 
 export const EvolutionTodoStatusEnum = z.enum(['open', 'done', 'dismissed']);
@@ -14,6 +22,8 @@ export const EvolutionTodoSchema = z.object({
   project: z.string().optional(),
   assetId: z.string().optional(),
   code: z.string().min(1),
+  /** Failure-attribution cause when source=feedback. */
+  cause: RecallCauseEnum.optional(),
   message: z.string().min(1),
   /** Suggested next step for Agents / humans (not auto-executed). */
   nextAction: z.string().optional(),

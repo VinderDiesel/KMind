@@ -1,4 +1,4 @@
-import { RelationTypeEnum } from '@kmind/shared';
+import { RecallCauseEnum, RelationTypeEnum } from '@kmind/shared';
 
 export type ToolEffect = 'read' | 'write' | 'sensitive';
 
@@ -39,8 +39,25 @@ export const MCP_TOOLS: McpToolDef[] = [
           description:
             'ISO datetime. Return cards that were current at that time.',
         },
+        scope: {
+          type: 'string',
+          enum: ['all', 'project', 'personal'],
+          default: 'all',
+          description:
+            'Dual-vault recall: all=project+personal (default), or one vault only',
+        },
       },
       required: ['query'],
+    },
+  },
+  {
+    name: 'kmind_vaults',
+    description:
+      'List project and personal vault paths and availability for dual-vault recall. Read-only.',
+    effect: 'read',
+    inputSchema: {
+      type: 'object',
+      properties: {},
     },
   },
   {
@@ -66,7 +83,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'kmind_pack',
     description:
-      'ADR-002 Context Pack: structured recall for Agents (focus card + ego neighborhood + code anchors + ADR-003 anchorImpact callers/co-cites + problem status). Prefer this over raw search when answering from the vault — returns cards, not LLM-synthesized answers. Pass id (k-…) or query.',
+      'ADR-002 Context Pack: structured recall for Agents (focus card + ego neighborhood + code anchors + ADR-003 anchorImpact callers/co-cites + problem status). Prefer this over raw search when answering from the vault — returns cards, not LLM-synthesized answers. Pass id (k-…) or query. Response includes budget {maxChars, usedChars, truncated, truncatedSections, stopReason}: when over maxChars it drops neighborhood/related/alternatives before truncating focus body (focus is never dropped).',
     effect: 'read',
     inputSchema: {
       type: 'object',
@@ -95,9 +112,27 @@ export const MCP_TOOLS: McpToolDef[] = [
           default: 24,
           description: 'Max neighborhood nodes',
         },
+        detail: {
+          type: 'string',
+          enum: ['brief', 'standard', 'full'],
+          default: 'standard',
+          description:
+            'Progressive disclosure: brief (summary+applicability+nextQueries, no body/neighborhood) | standard | full (body up to 8000 chars, related summaries). Invalid values fall back to standard with a hint.',
+        },
+        maxChars: {
+          type: 'number',
+          description:
+            'Total serialized pack char budget (clamped 200-200000; default by detail: brief 4000 / standard 12000 / full 48000). Invalid values fall back to the detail default with a hint.',
+        },
         includeStale: {
           type: 'boolean',
           description: 'Keep stale cards when resolving by query. Exact id still returns the card.',
+        },
+        scope: {
+          type: 'string',
+          enum: ['all', 'project', 'personal'],
+          default: 'all',
+          description: 'Dual-vault recall scope (default all = project + personal)',
         },
         asOf: {
           type: 'string',
@@ -157,7 +192,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'kmind_recall_feedback',
     description:
-      'ADR-002 local usefulness feedback for pack/search (write). Appends audit/recall-feedback JSONL only — never mutates knowledge Markdown. Pass useful=true|false; optional focusId, query, note.',
+      'ADR-002 local usefulness feedback for pack/search (write). Appends audit/recall-feedback JSONL only — never mutates knowledge Markdown. Pass useful=true|false; optional focusId, query, note, cause (failure attribution: missing_content | wrong_mapping | retrieval | not_applied | schema), project, applied (whether recall changed a decision/output), changedFiles, changedDecision.',
     effect: 'write',
     inputSchema: {
       type: 'object',
@@ -166,6 +201,16 @@ export const MCP_TOOLS: McpToolDef[] = [
         focusId: { type: 'string' },
         query: { type: 'string' },
         note: { type: 'string' },
+        cause: {
+          type: 'string',
+          enum: RecallCauseEnum.options,
+          description:
+            'Failure attribution cause when useful=false: missing_content | wrong_mapping | retrieval | not_applied | schema',
+        },
+        project: { type: 'string' },
+        applied: { type: 'boolean' },
+        changedFiles: { type: 'array', items: { type: 'string' } },
+        changedDecision: { type: 'string' },
       },
       required: ['useful'],
     },
@@ -470,6 +515,32 @@ export const MCP_TOOLS: McpToolDef[] = [
           type: 'string',
           description:
             'ADR-004 DigTask id: on successful capture, mark that task done in bootstrap progress (same as CLI --bootstrap-task). Does not auto-write knowledge body.',
+        },
+        incidentIds: {
+          type: 'array',
+          description:
+            'Incident asset ids (k-YYYY-MM-DD-NNN). Each adds links { relation: derives_from } lesson → incident (deduplicated with links).',
+          items: { type: 'string' },
+        },
+        appliesTo: {
+          type: 'string',
+          description:
+            'Applicability paths (comma-separated) -> metadata.applicability.paths.',
+        },
+        versionRange: {
+          type: 'string',
+          description:
+            'Applicability versions (comma-separated) -> metadata.applicability.versions.',
+        },
+        excluded: {
+          type: 'string',
+          description:
+            'Excluded scopes (comma-separated) -> metadata.applicability.excluded.',
+        },
+        applicability: {
+          type: 'object',
+          description:
+            'Structured applicability: { condition?, paths?, versions?, environments?, excluded? } -> metadata.applicability (soft gate; suppresses 适用边界 hint).',
         },
       },
       required: ['content'],

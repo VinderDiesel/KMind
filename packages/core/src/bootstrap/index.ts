@@ -34,6 +34,17 @@ export {
   type ApplyFeatureTreeResult,
 } from './apply-feature-tree.js';
 export {
+  FEATURE_TREE_FILENAME,
+  FEATURE_TREE_SHARD_DIRNAME,
+  FEATURE_TREE_MAX_LINES,
+  markFeatureTreeTaskDone,
+  loadFeatureTreeText,
+  loadFeatureTreeTextFromPath,
+  shardFeatureTree,
+  type MarkTaskResult,
+  type ShardResult,
+} from './feature-tree-sync.js';
+export {
   bootstrapProgressPath,
   loadBootstrapProgress,
   saveBootstrapProgress,

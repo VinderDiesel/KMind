@@ -1,0 +1,11 @@
+id: cursor
+label: Cursor
+docsUrl: https://cursor.com
+install:
+  kind: config-inject
+  mcpConfigPath: "~/.cursor/mcp.json"
+  format: json
+  mcpKeyPath: ["mcpServers"]
+sessions: []
+verify:
+  command: ["cursor", "--version"]

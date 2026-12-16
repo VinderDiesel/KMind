@@ -2,11 +2,13 @@
 name: kmind-capture
 description: >-
   Capture high-quality knowledge into the local KMind vault via MCP or CLI.
-  Use when the user asks to 沉淀 / 记到 KMind / capture knowledge / 写入知识库 /
-  整理到kmind / 把某系统写入知识库, or after a confirmed decision, pitfall,
-  architecture choice, or reusable practice. Also use proactively after closed
-  decisions — depth is default, user need not say「写详细」.
-  Before implementing modules/tables/architecture in a team repo: kmind_pack first.
+  Triggers: 用户说 沉淀 / 记到 KMind / 写入知识库 / 整理到kmind / 把某系统写入知识库;
+  或决策闭合、踩坑修复、可复用实践、架构取舍定案之后主动沉淀（depth is default,
+  user need not say「写详细」）. Before implementing modules/tables/architecture,
+  or requirement assessment / design plans / multi-I/O work: kmind_pack first with
+  scenario keywords (not repo names). Personal transferable cards need
+  适用场景/适用边界. NOT for: 保存整段会话原文（session 永不自动升知识）、保存
+  Skills/工具安装说明、单行修复或闲聊后无结论性产出.
 ---
 
 # KMind 高质量写入
@@ -19,12 +21,24 @@ description: >-
 
 - 优先仓库内 **`.kmind-knowledge/`**（`kmind init --project`）；否则 `~/.kmind`。
 - **功能树**：项目 vault 根目录始终维护 **`FEATURE_TREE.md`**（init/adapters `--project` 会 ensure）。整理前对照表盘点；capture 后把行标为 `done` + 资产 id。可用 `kmind feature-tree ensure`。
-- **写代码前查库**：改模块 / 建表 / 定方案 / 疑似踩坑 → 先 `kmind_pack`（或 `kmind_search`），禁止盲写导致重复造轮子。
-- **定案后沉淀**：决策闭合、踩坑、可复用实践 → `kmind_capture_suggest` → `kmind_capture`（若 `capture.twoPhase=true` 则 `kmind_capture_propose` → 确认 → `kmind_capture_commit`）；用户不必说「记一下」。
-- **召回可证（可选）**：`kmind_recall_stats` 看本地 emptyRate；有用性用 `kmind_recall_feedback`（只写 audit）。
+- **写代码 / 做计划前查库（场景召回）**：需求评估、架构设计、写开发计划、改模块 / 建表 / 定方案 / 多 I/O·并发·性能类实现 / 疑似踩坑 → **必须先** `kmind_pack`（可加 `kmind_search`）。查询词用**场景**（如「串行 await」「多请求并行」「扇出限流」），禁止只用仓库名；禁止盲写导致重复造轮子。
+- **命中后用法**：把模式卡的「适用场景 / 适用边界 / 实现方式 / 红线」写入方案，再按当前仓补代码锚点。
+- **定案后沉淀**：决策闭合、踩坑、可复用实践 → `kmind_capture_suggest` → `kmind_capture`（若 `capture.twoPhase=true` 则 `kmind_capture_propose` → 确认 → `kmind_capture_commit`）；用户不必说「记一下」。跨项目套路写入**个人经验**（`best_practice`/`pitfall`/`problem_solution`），正文必须含 `## 适用场景` 与 `## 适用边界`。
+- **召回可证**：套用模式后打 `kmind_recall_feedback`；周期看 `kmind_recall_stats` emptyRate。
 - 知识随 git 流动；禁止把 `raw/`、`index.db`、密钥提交进共享仓。
 - 禁止把 Skills / 工具安装说明写入业务知识卡。
 - 遵守仓库 `AGENTS.md` 中的 `<!-- kmind:agent-protocol -->` 区块。
+- **MCP 工具不可用时**：直接用等价 CLI（`kmind pack` / `kmind search` / `kmind capture-suggest` / `kmind capture`），同一 core 路径、同一质量闸门；不要因 MCP 缺失而跳过查库或放弃沉淀。
+
+## 可迁移模式飞轮（个人经验）
+
+目标：下次同类场景做开发计划时能搜到并直接用，而不是每次重踩。
+
+1. **记**：`best_practice` / `pitfall` / `problem_solution` 强制 `## 适用场景` + `## 适用边界`（写入 `metadata.scenario`/`boundary`）；标题场景化，禁止仓库流水账。
+2. **挖**：`kmind experience mine run` → draft；`digest` 区分可迁移 vs 一次性改动。
+3. **升**：`confirm-drafts` 缺场景节则**拒升**并返回 reasons；补全后再确认。
+4. **搜**：计划前 `kmind_pack` 用场景词（默认融合个人经验 `vault: personal`，场景如「多请求 并行 扇出」）；scenario 命中加权。
+5. **反馈**：`kmind recall-feedback`（未落地时加 `--cause missing_content|wrong_mapping|retrieval|not_applied|schema` 归因）；不够用则增量卡 `related`/`supersedes`。
 
 **硬要求（系统拒写）：**
 
@@ -49,6 +63,7 @@ description: >-
 | 可复用约定（非单次架构） | `best_practice` | 空话「建议做好」 |
 | 可复用代码块 | `code_snippet` | 无锚点整文件粘贴 |
 | 团队流程 / checklist | `process_spec` | 与架构卡混写 |
+| 一次性事件 / 线上故障 / 事故复盘 | `incident` | 把通用教训写进事件卡（应另建 pitfall/best_practice/problem_solution 并用 `--incident` 挂图） |
 
 **禁止：** 说不清就用 `architecture_design`；系统整理时只产出一堆架构明细而无其它类型（coverage 会报 `type_mono`）。
 
@@ -137,6 +152,14 @@ kmind_coverage  project=<project>  topic=<主题>
 ```
 
 踩坑用 `## 现象` / `## 根因` / `## 正确做法`；问题用 `## 症状` / `## 复现` / `## 验收标准`。以 `kmind_asset_types` 的 scaffold 为准。
+
+## 事件 / 经验二元模型（M5）
+
+- 一卡一事：`incident` 只写时间线 / 影响面 / 根因 / 证据；**可复用教训另建 `pitfall` / `best_practice` / `problem_solution` / `concept`**。
+- 事件 → 经验挂图：经验卡 `links: [{ id: <事件id>, relation: 'derives_from' }]`；CLI 语法糖 `kmind capture ... --incident k-YYYY-MM-DD-NNN`（MCP `kmind_capture` 用 `incidentIds`），与 `--links` 按 `id+relation` 去重。
+- 一事件多经验 = 多张经验卡各自 `derives_from`；多事件一约束 = 一张经验卡带多条 `derives_from`。
+- 未沉淀经验的事件会被健康规则 `incident_without_lesson` 提醒（诊断只读，不自动写卡）；补 `--incident` 经验卡后自动清零。
+- 老 vault 新增 `Incident` 类：跑 `kmind ontology sync`（幂等）消除 `ontology-drift`。
 
 ## 问题闭环
 

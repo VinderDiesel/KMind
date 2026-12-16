@@ -43,6 +43,68 @@ export interface RunExperienceMineOptions {
   dryRun?: boolean;
 }
 
+export interface DiscoverMineReposOptions {
+  /** Scan root directory (default: process.cwd()). */
+  root?: string;
+  /** Max directory depth below root (default: 4). */
+  depth?: number;
+}
+
+const DISCOVER_SKIP_DIRNAMES = new Set([
+  '.git',
+  'node_modules',
+  'dist',
+  'build',
+  'coverage',
+  '.turbo',
+  'vendor',
+]);
+
+/**
+ * Find git repos under `root` that contain a project vault (`/.kmind-knowledge/config.yaml`).
+ */
+export async function discoverMineRepos(
+  options: DiscoverMineReposOptions = {},
+): Promise<string[]> {
+  const root = path.resolve(options.root ?? process.cwd());
+  const maxDepth = options.depth ?? 4;
+  const found: string[] = [];
+
+  async function walk(dir: string, depth: number): Promise<void> {
+    if (depth > maxDepth) return;
+    let entries;
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+
+    const hasGit = entries.some((e) => e.isDirectory() && e.name === '.git');
+    const projectConfig = path.join(dir, '.kmind-knowledge', 'config.yaml');
+    if (hasGit) {
+      try {
+        await fs.access(projectConfig);
+        found.push(path.resolve(dir));
+      } catch {
+        /* not a kmind project repo */
+      }
+    }
+
+    if (depth >= maxDepth) return;
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      if (DISCOVER_SKIP_DIRNAMES.has(entry.name)) continue;
+      if (entry.name.startsWith('.') && entry.name !== '.kmind-knowledge') {
+        continue;
+      }
+      await walk(path.join(dir, entry.name), depth + 1);
+    }
+  }
+
+  await walk(root, 0);
+  return [...new Set(found)].sort();
+}
+
 /**
  * Register a local git repo path into personal vault config.experience.mine.repos.
  */

@@ -98,6 +98,63 @@ export const KMindConfigSchema = z.object({
       requireCodeAnchors: z.boolean().default(true),
     })
     .default({}),
+  /**
+   * Dual-vault search (project + personal experience). Team strategy in project config.
+   */
+  search: z
+    .object({
+      scope: z.enum(['all', 'project', 'personal']).default('all'),
+      /** Multiplier on personal RRF scores (project stays 1.0). */
+      personalWeight: z.number().min(0).max(2).default(0.85),
+      rrfK: z.number().int().min(1).max(200).default(60),
+      /** Cap personal hits as a fraction of limit. */
+      personalMaxRatio: z.number().min(0).max(1).default(0.5),
+    })
+    .default({}),
+  /**
+   * Require recent pack/search before project capture when gate=block.
+   */
+  recall: z
+    .object({
+      gate: z.enum(['off', 'warn', 'block']).default('warn'),
+      windowHours: z.number().int().min(1).max(168).default(24),
+    })
+    .default({}),
+  /**
+   * Project organize mode for schedule/daemon (harness still owns deep dig).
+   */
+  organize: z
+    .object({
+      mode: z.enum(['off', 'proposals', 'auto']).default('off'),
+      schedule: z.string().default('0 9 * * 1'),
+      autoReview: AutoReviewPolicySchema,
+    })
+    .default({}),
+  /**
+   * Platform session ingest (M2). Default draft — never auto-publish without
+   * an explicit ingest.autoReview policy (same valve pattern as organize).
+   */
+  ingest: z
+    .object({
+      enabled: z.boolean().default(false),
+      policy: z.enum(['off', 'draft', 'auto']).default('draft'),
+      /** 5-field cron for the daemon ingest job. Empty string disables. */
+      schedule: z.string().default('0 * * * *'),
+      minMessages: z.number().int().min(1).default(4),
+      maxPerRun: z.number().int().min(1).default(20),
+      sources: z
+        .array(
+          z.object({
+            platform: z.string().min(1),
+            glob: z.string().min(1),
+            format: z.string().min(1),
+          }),
+        )
+        .default([]),
+      /** Required for policy=auto; missing → degrade to draft. */
+      autoReview: AutoReviewPolicySchema,
+    })
+    .default({}),
   mcp: z
     .object({
       autoApprove: z.array(z.string()).default([]),

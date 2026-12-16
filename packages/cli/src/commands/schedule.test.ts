@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  createAssetTypeRegistry,
   createVault,
   loadScheduleState,
   SqliteStore,
@@ -19,6 +20,7 @@ import {
   cmdScheduleSet,
   cmdScheduleUnset,
   executeScheduleRun,
+  runVaultScheduleTick,
 } from './schedule.js';
 
 function mockAdapter(name: string, sessionFile: string): Adapter {
@@ -66,6 +68,7 @@ describe('schedule commands', () => {
     const registry = new OntologyRegistry();
     registry.load(await loadOntology(vault.ontologyDir));
     const evolver = new OntologyEvolver(vault.ontologyDir, registry);
+    const assetTypes = await createAssetTypeRegistry(vault.assetTypesDir);
 
     const sessionsDir = path.join(dir, 'sessions');
     mkdirSync(sessionsDir, { recursive: true });
@@ -80,8 +83,10 @@ describe('schedule commands', () => {
       store,
       registry,
       evolver,
+      assetTypes,
       adapters: [mockAdapter('cursor', sessionFile)],
       json: true,
+      vaultScope: 'project',
     };
   });
 
@@ -121,6 +126,46 @@ describe('schedule commands', () => {
     const state = await loadScheduleState(ctx.vault);
     expect(state.runs.cursor?.lastOk).toBe(true);
     expect(state.runs.cursor?.lastSlot).toBeTruthy();
+  });
+
+  it('given ingest enabled and matching cron when tick then writes ingest run state', async () => {
+    const cfg = await ctx.vault.getConfig();
+    cfg.ingest = {
+      enabled: true,
+      policy: 'draft',
+      schedule: '* * * * *',
+      minMessages: 1,
+      maxPerRun: 20,
+      sources: [
+        { platform: 'fake', glob: '~/fake/**/*.jsonl', format: 'plain-jsonl' },
+      ],
+      autoReview: {
+        enabled: false,
+        rubric: '',
+        minConfidence: 0.7,
+        requireQualityGate: true,
+        allowRuleFallback: false,
+        llmReview: true,
+        promoteTo: 'reviewed',
+      },
+    };
+    await ctx.vault.saveConfig(cfg);
+    // Point source glob at a real readable dir so tick does not throw on scan
+    mkdirSync(path.join(dir, 'fake'), { recursive: true });
+
+    await runVaultScheduleTick(ctx, ['ingest']);
+    const state = await loadScheduleState(ctx.vault);
+    expect(state.runs.__ingest__).toBeDefined();
+    expect(state.runs.__ingest__?.lastOk).toBe(true);
+  });
+
+  it('given ingest disabled when tick then no ingest run state written', async () => {
+    const cfg = await ctx.vault.getConfig();
+    cfg.ingest.enabled = false;
+    await ctx.vault.saveConfig(cfg);
+    await runVaultScheduleTick(ctx, ['ingest']);
+    const state = await loadScheduleState(ctx.vault);
+    expect(state.runs.__ingest__).toBeUndefined();
   });
 
   it('given --daemon when start via CLI then prints pid and process stays alive', async () => {

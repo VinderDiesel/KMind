@@ -49,6 +49,7 @@ describe('cmdRecallStats', () => {
       evolver: {} as AppContext['evolver'],
       assetTypes: {} as AppContext['assetTypes'],
       adapters: [],
+      vaultScope: 'project',
     } as AppContext;
 
     const chunks: Buffer[] = [];
