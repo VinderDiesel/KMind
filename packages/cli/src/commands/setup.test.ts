@@ -12,37 +12,10 @@ import {
   createVault,
   PROJECT_VAULT_DIRNAME,
   SqliteStore,
-  type Adapter,
 } from '@kmind/core';
 import type { AppContext } from '../context.js';
 import { cmdSetup, resolveSetupProjectMode } from './setup.js';
 import { collectReadyStatus } from './status.js';
-
-function mockCursorAdapter(): Adapter {
-  return {
-    name: 'cursor',
-    version: '0.0.0',
-    async detect() {
-      return true;
-    },
-    async getSessionPaths() {
-      return [];
-    },
-    async parseSession() {
-      throw new Error('unused');
-    },
-    getMcpConfig() {
-      return {
-        targetPath: path.join(tmpdir(), 'unused-home-mcp.json'),
-        content: {
-          mcpServers: {
-            kmind: { command: 'kmind', args: ['mcp-serve'] },
-          },
-        },
-      };
-    },
-  };
-}
 
 describe('resolveSetupProjectMode', () => {
   let dir: string;
@@ -89,7 +62,6 @@ describe('cmdSetup', () => {
       registry: {} as AppContext['registry'],
       evolver: {} as AppContext['evolver'],
       assetTypes: {} as AppContext['assetTypes'],
-      adapters: [mockCursorAdapter()],
       vaultScope: 'personal',
     };
   });
@@ -103,7 +75,7 @@ describe('cmdSetup', () => {
     const origWrite = process.stdout.write.bind(process.stdout);
     process.stdout.write = (() => true) as typeof process.stdout.write;
     try {
-      await cmdSetup(ctx, { cwd: dir });
+      await cmdSetup(ctx, { cwd: dir, homedir: dir });
     } finally {
       process.stdout.write = origWrite;
     }
@@ -129,8 +101,8 @@ describe('cmdSetup', () => {
     const origWrite = process.stdout.write.bind(process.stdout);
     process.stdout.write = (() => true) as typeof process.stdout.write;
     try {
-      await cmdSetup(ctx, { cwd: dir });
-      await cmdSetup(ctx, { cwd: dir });
+      await cmdSetup(ctx, { cwd: dir, homedir: dir });
+      await cmdSetup(ctx, { cwd: dir, homedir: dir });
     } finally {
       process.stdout.write = origWrite;
     }

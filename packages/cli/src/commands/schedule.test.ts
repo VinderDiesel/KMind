@@ -1,6 +1,13 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  mkdirSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,55 +19,38 @@ import {
   OntologyRegistry,
   OntologyEvolver,
   loadOntology,
-  type Adapter,
 } from '@kmind/core';
 import { KMindError } from '@kmind/shared';
 import type { AppContext } from '../context.js';
 import {
+  cmdScheduleList,
   cmdScheduleSet,
   cmdScheduleUnset,
   executeScheduleRun,
   runVaultScheduleTick,
 } from './schedule.js';
 
-function mockAdapter(name: string, sessionFile: string): Adapter {
-  return {
-    name,
-    version: '0.0.0',
-    async detect() {
-      return true;
-    },
-    async getSessionPaths() {
-      return [sessionFile];
-    },
-    async parseSession(p: string) {
-      return {
-        terminal: 'cursor' as const,
-        sessionId: path.basename(p, path.extname(p)),
-        startedAt: '2026-10-20T00:00:00.000Z',
-        messages: [
-          {
-            role: 'user' as const,
-            content: 'hello',
-            timestamp: '2026-10-20T00:00:00.000Z',
-          },
-        ],
-        metadata: { path: p },
-      };
-    },
-    getMcpConfig() {
-      return { targetPath: '/tmp/mcp.json', content: {} };
-    },
-  };
+function goodLines(count = 4): string[] {
+  const roles = ['user', 'assistant'];
+  return Array.from({ length: count }, (_, i) =>
+    JSON.stringify({
+      role: roles[i % 2],
+      content: `sched line ${i}`,
+      timestamp: new Date(
+        Date.parse('2026-10-20T00:00:00.000Z') + i * 1000,
+      ).toISOString(),
+    }),
+  );
 }
 
 describe('schedule commands', () => {
   let dir: string;
+  let home: string;
   let ctx: AppContext;
-  let sessionFile: string;
 
   beforeEach(async () => {
     dir = mkdtempSync(path.join(tmpdir(), 'kmind-sched-cli-'));
+    home = path.join(dir, 'home');
     const vault = createVault(path.join(dir, 'vault'));
     await vault.init();
     const store = new SqliteStore(vault.indexPath);
@@ -70,12 +60,12 @@ describe('schedule commands', () => {
     const evolver = new OntologyEvolver(vault.ontologyDir, registry);
     const assetTypes = await createAssetTypeRegistry(vault.assetTypesDir);
 
-    const sessionsDir = path.join(dir, 'sessions');
-    mkdirSync(sessionsDir, { recursive: true });
-    sessionFile = path.join(sessionsDir, 's1.jsonl');
+    // Fake home carrying the builtin cursor descriptor's session layout.
+    const projectsDir = path.join(home, '.cursor', 'projects', 'proj1');
+    mkdirSync(projectsDir, { recursive: true });
     writeFileSync(
-      sessionFile,
-      `${JSON.stringify({ role: 'user', content: 'x', timestamp: '2026-10-20T00:00:00.000Z' })}\n`,
+      path.join(projectsDir, 's1.jsonl'),
+      `${goodLines().join('\n')}\n`,
     );
 
     ctx = {
@@ -84,7 +74,6 @@ describe('schedule commands', () => {
       registry,
       evolver,
       assetTypes,
-      adapters: [mockAdapter('cursor', sessionFile)],
       json: true,
       vaultScope: 'project',
     };
@@ -95,10 +84,10 @@ describe('schedule commands', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('given valid cron when set then persists in config', async () => {
+  it('given valid cron when set then persists under config.platforms', async () => {
     await cmdScheduleSet(ctx, 'cursor', '0 */6 * * *');
     const cfg = await ctx.vault.getConfig();
-    expect(cfg.adapters.cursor?.schedule).toBe('0 */6 * * *');
+    expect(cfg.platforms.cursor?.schedule).toBe('0 */6 * * *');
   });
 
   it('given invalid cron when set then throws', async () => {
@@ -107,20 +96,41 @@ describe('schedule commands', () => {
     );
   });
 
+  it('given unknown platform id when set then throws', async () => {
+    await expect(
+      cmdScheduleSet(ctx, 'nope', '0 2 * * *'),
+    ).rejects.toThrow(/Unknown platform/);
+  });
+
   it('given set then unset when read then schedule gone', async () => {
     await cmdScheduleSet(ctx, 'cursor', '0 2 * * *');
     await cmdScheduleUnset(ctx, 'cursor');
     const cfg = await ctx.vault.getConfig();
-    expect(cfg.adapters.cursor?.schedule).toBeUndefined();
+    expect(cfg.platforms.cursor?.schedule).toBeUndefined();
   });
 
-  it('given force run when execute then updates schedule state', async () => {
+  it('given legacy adapters key when list then migrated to platforms once', async () => {
+    appendFileSync(
+      ctx.vault.configPath,
+      'adapters:\n  cursor:\n    enabled: true\n    schedule: 0 2 * * *\n    config: {}\n',
+      'utf8',
+    );
+    await cmdScheduleList(ctx);
+    const cfg = await ctx.vault.getConfig();
+    expect(cfg.platforms.cursor?.schedule).toBe('0 2 * * *');
+    const raw = readFileSync(ctx.vault.configPath, 'utf8');
+    expect(raw).not.toMatch(/^adapters:/m);
+  });
+
+  it('given force run when execute then ingests descriptor sessions and updates state', async () => {
     await cmdScheduleSet(ctx, 'cursor', '0 2 * * *');
     const payload = await executeScheduleRun(ctx, {
-      adapter: 'cursor',
+      platform: 'cursor',
       force: true,
+      homedir: home,
     });
     expect(payload.ran).toHaveLength(1);
+    expect(payload.ran[0]?.platform).toBe('cursor');
     expect(payload.ran[0]?.ok).toBe(true);
     expect(payload.ran[0]?.result?.captured).toBe(1);
     const state = await loadScheduleState(ctx.vault);

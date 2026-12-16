@@ -39,7 +39,6 @@ describe('cmdInit --project', () => {
       registry: {} as AppContext['registry'],
       evolver: {} as AppContext['evolver'],
       assetTypes: {} as AppContext['assetTypes'],
-      adapters: [],
       vaultScope: 'project',
     } as AppContext;
 
@@ -96,7 +95,6 @@ describe('cmdInit --project', () => {
       registry: {} as AppContext['registry'],
       evolver: {} as AppContext['evolver'],
       assetTypes: {} as AppContext['assetTypes'],
-      adapters: [],
       vaultScope: 'project',
     } as AppContext;
 
@@ -132,7 +130,6 @@ describe('cmdInit --project', () => {
       registry: {} as AppContext['registry'],
       evolver: {} as AppContext['evolver'],
       assetTypes: {} as AppContext['assetTypes'],
-      adapters: [],
       vaultScope: 'project',
     } as AppContext;
 
@@ -172,7 +169,6 @@ describe('cmdInit --project', () => {
       registry: {} as AppContext['registry'],
       evolver: {} as AppContext['evolver'],
       assetTypes: {} as AppContext['assetTypes'],
-      adapters: [],
       vaultScope: 'project',
     } as AppContext;
 
@@ -207,7 +203,6 @@ describe('cmdInit --project', () => {
       registry: {} as AppContext['registry'],
       evolver: {} as AppContext['evolver'],
       assetTypes: {} as AppContext['assetTypes'],
-      adapters: [],
       vaultScope: 'project',
     } as AppContext;
 

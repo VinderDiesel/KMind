@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { Command } from 'commander';
+import { Command, Option } from 'commander';
 import {
   KMindError,
   IngestSourceSchema,
@@ -1094,7 +1094,7 @@ program
 const schedule = program
   .command('schedule')
   .description(
-    'Auto-maintain vault per adapter cron (capture→compile→lint→reindex). Does not bypass Session dual-gate.',
+    'Auto-maintain vault per platform cron (ingest→compile→lint→reindex). Does not bypass Session dual-gate.',
   );
 
 schedule
@@ -1172,7 +1172,9 @@ schedule
 
 schedule
   .command('adapters')
-  .description('List per-adapter cron schedules and last runs for the active vault')
+  .description(
+    'List per-platform cron schedules and last runs for the active vault (legacy name; config key is `platforms`)',
+  )
   .action(async () => {
     const opts = program.opts<{ json?: boolean; vault?: string }>();
     try {
@@ -1186,14 +1188,14 @@ schedule
 
 schedule
   .command('set')
-  .description('Set cron schedule for an adapter')
-  .argument('<adapter>', 'Adapter name (cursor, claude-code, …)')
+  .description('Set cron schedule for a platform (descriptor id)')
+  .argument('<platform>', 'Platform id (cursor, claude-code, …; see `kmind plugin list`)')
   .requiredOption('--cron <expr>', '5-field cron, e.g. "0 */6 * * *"')
-  .action(async (adapter, cmdOpts: { cron: string }) => {
+  .action(async (platform, cmdOpts: { cron: string }) => {
     const opts = program.opts<{ json?: boolean; vault?: string }>();
     try {
       const ctx = await withVaultOrPrompt(opts);
-      await cmdScheduleSet(ctx, adapter, cmdOpts.cron);
+      await cmdScheduleSet(ctx, platform, cmdOpts.cron);
       ctx.store.close();
     } catch (err) {
       fail(err, opts.json);
@@ -1202,13 +1204,13 @@ schedule
 
 schedule
   .command('unset')
-  .description('Clear cron schedule for an adapter')
-  .argument('<adapter>', 'Adapter name')
-  .action(async (adapter) => {
+  .description('Clear cron schedule for a platform')
+  .argument('<platform>', 'Platform id')
+  .action(async (platform) => {
     const opts = program.opts<{ json?: boolean; vault?: string }>();
     try {
       const ctx = await withVaultOrPrompt(opts);
-      await cmdScheduleUnset(ctx, adapter);
+      await cmdScheduleUnset(ctx, platform);
       ctx.store.close();
     } catch (err) {
       fail(err, opts.json);
@@ -1218,23 +1220,32 @@ schedule
 schedule
   .command('run')
   .description(
-    'Run maintenance now (due adapters, or --force / --adapter). Steps: capture→compile→lint→reindex',
+    'Run maintenance now (due platforms, or --force / --platform). Steps: ingest→compile→lint→reindex',
   )
-  .option('--adapter <name>', 'Only this adapter')
+  .option('--platform <id>', 'Only this platform (descriptor id)')
+  .addOption(
+    new Option('--adapter <name>', 'Deprecated alias for --platform').hideHelp(),
+  )
   .option('--force', 'Ignore cron due check', false)
-  .action(async (cmdOpts: { adapter?: string; force?: boolean }) => {
-    const opts = program.opts<{ json?: boolean; vault?: string }>();
-    try {
-      const ctx = await withVaultOrPrompt(opts);
-      await cmdScheduleRun(ctx, {
-        adapter: cmdOpts.adapter,
-        force: Boolean(cmdOpts.force),
-      });
-      ctx.store.close();
-    } catch (err) {
-      fail(err, opts.json);
-    }
-  });
+  .action(
+    async (cmdOpts: {
+      platform?: string;
+      adapter?: string;
+      force?: boolean;
+    }) => {
+      const opts = program.opts<{ json?: boolean; vault?: string }>();
+      try {
+        const ctx = await withVaultOrPrompt(opts);
+        await cmdScheduleRun(ctx, {
+          platform: cmdOpts.platform ?? cmdOpts.adapter,
+          force: Boolean(cmdOpts.force),
+        });
+        ctx.store.close();
+      } catch (err) {
+        fail(err, opts.json);
+      }
+    },
+  );
 
 schedule
   .command('start')
@@ -1647,11 +1658,13 @@ plugin
 
 const adapters = program
   .command('adapters')
-  .description('Manage terminal adapters');
+  .description(
+    'Deprecated: adapters merged into platform descriptors (use `kmind plugin list` / `kmind setup agent`)',
+  );
 
 adapters
   .command('list')
-  .description('List adapters')
+  .description('List platforms in the legacy adapter view (deprecated)')
   .action(async () => {
     const opts = program.opts<{ json?: boolean; vault?: string }>();
     try {
@@ -1669,7 +1682,7 @@ adapters
 
 adapters
   .command('install')
-  .description('Install MCP config + Agent Skills for an adapter')
+  .description('Retired — use `kmind setup agent <id>` (descriptor-driven install)')
   .argument('<name>', 'Adapter name')
   .option('--skip-skills', 'Only write MCP config', false)
   .option(

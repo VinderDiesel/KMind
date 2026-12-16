@@ -1,0 +1,18 @@
+id: trae-cn
+label: Trae CN
+docsUrl: https://www.trae.cn
+install:
+  kind: config-inject
+  # Global desktop config; project-level `.trae/mcp.json` is the primary target.
+  mcpConfigPath: "~/.trae-cn/mcp.json"
+  projectMcpConfigPath: ".trae/mcp.json"
+  format: json
+  mcpKeyPath: ["mcpServers"]
+sessions:
+  # Reserved: Trae keeps chat state in internal storage today; plain JSONL
+  # under sessions/ is picked up whenever it appears.
+  - glob: "~/.trae-cn/sessions/**/*.jsonl"
+    format: plain-jsonl
+    projectFrom: none
+verify:
+  command: ["trae", "--version"]

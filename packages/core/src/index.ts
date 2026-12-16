@@ -303,6 +303,7 @@ export {
 
 export {
   runIngest,
+  ingestAllSessions,
   sessionIdFromPath,
   readSessionText,
   loadIngestState,
@@ -318,8 +319,10 @@ export {
   parseClaudeJsonl,
   parseCodexJsonl,
   parseDshJsonl,
+  parseCursorChatsJson,
   evaluateSessionFilters,
   type IngestRunOptions,
+  type IngestAllSessionsOptions,
   type IngestReport,
   type IngestItem,
   type IngestSkip,
@@ -342,10 +345,11 @@ export {
   type CronField,
 } from './schedule/cron.js';
 export {
-  runAdapterMaintenance,
+  runPlatformMaintenance,
   type MaintenanceDeps,
-  type AdapterMaintenanceResult,
+  type PlatformMaintenanceResult,
 } from './schedule/maintenance.js';
+export { loadScheduleConfig } from './schedule/config-migration.js';
 export {
   loadScheduleState,
   saveScheduleState,

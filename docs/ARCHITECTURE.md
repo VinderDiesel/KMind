@@ -7,7 +7,7 @@ KMind is a local-first knowledge system:
 ```
 CLI / MCP Server / UI HTTP → @kmind/core → Vault
                               ↑
-                         adapters (interface only)
+              platform descriptors (platforms/builtins/*.yaml)
 ```
 
 **Vault root resolution** (`resolveVaultRoot`):
@@ -39,7 +39,7 @@ Never commit: `raw/`, `index.db`, `audit/`, `diagnostics/`. Sync rides normal `g
 - `ontology` — load / validate / evolve
 - `asset-types` — ADR-001 data-driven type registry (builtin ∪ vault deep merge; templates + quality rules)
 - `compiler` — capture → classify → **confidence gate** → map → graph → embed → index
-  - Adapter raw below `capture.minConfidence` stays `pending` (`gated`, no asset)
+  - Session raw below `capture.minConfidence` stays `pending` (`gated`, no asset)
   - Manual / `typeHint` captures bypass the gate
 - `query` — fulltext / structured / graph / semantic / hybrid / ego / **context-pack** (`kmind_pack`). Default search/pack hide deprecated, expired, and superseded cards; `includeStale` or an explicit status keeps them; `asOf` is the historical view
   - **M5 披露预算（`query/pack-budget.ts`）**：`enforcePackBudget` 按 `maxChars`（clamp 200–200000，缺省按 detail：4000/12000/48000）对 pack 总字符做固定优先级自动停止裁剪（`anchorImpact → neighborhood → related → alternatives → focus.bodyExcerpt → problemStatus`，focus 永不丢弃），只读不改库，契约只增可选 `budget` 字段（`version` 保持 `'1'`）；主流程与 multi-vault 跨库合并后均受同一预算约束

@@ -79,6 +79,8 @@ export const TerminalEnum = z.enum([
   'claude-code',
   'cursor',
   'qoder',
+  'qoder-cn',
+  'trae-cn',
   'codex',
   'kiro',
   'manual',

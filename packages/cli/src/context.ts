@@ -12,15 +12,9 @@ import {
   createScopedQueryEngine,
   type AssetTypeRegistry,
   type Vault,
-  type Adapter,
   type QueryEngine,
   type SearchScope,
 } from '@kmind/core';
-import { ClaudeCodeAdapter } from '@kmind/adapter-claude-code';
-import { CursorAdapter } from '@kmind/adapter-cursor';
-import { QoderAdapter } from '@kmind/adapter-qoder';
-import { CodexAdapter } from '@kmind/adapter-codex';
-import { KiroAdapter } from '@kmind/adapter-kiro';
 import { KMindError } from '@kmind/shared';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -31,7 +25,6 @@ export interface AppContext {
   registry: OntologyRegistry;
   evolver: OntologyEvolver;
   assetTypes: AssetTypeRegistry;
-  adapters: Adapter[];
   json: boolean;
   /** personal | project | explicit */
   vaultScope: 'personal' | 'project' | 'explicit';
@@ -92,20 +85,12 @@ export async function resolveContext(options: {
   registry.load(await loadOntology(vault.ontologyDir));
   const evolver = new OntologyEvolver(vault.ontologyDir, registry);
   const assetTypes = await createAssetTypeRegistry(vault.assetTypesDir);
-  const adapters: Adapter[] = [
-    new ClaudeCodeAdapter(),
-    new CursorAdapter(),
-    new QoderAdapter(),
-    new CodexAdapter(),
-    new KiroAdapter(),
-  ];
   return {
     vault,
     store,
     registry,
     evolver,
     assetTypes,
-    adapters,
     json: options.json ?? false,
     vaultScope,
   };

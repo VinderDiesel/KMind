@@ -20,7 +20,7 @@ description: >-
 ## 团队共享 vault（强制）
 
 - 优先仓库内 **`.kmind-knowledge/`**（`kmind init --project`）；否则 `~/.kmind`。
-- **功能树**：项目 vault 根目录始终维护 **`FEATURE_TREE.md`**（init/adapters `--project` 会 ensure）。整理前对照表盘点；capture 后把行标为 `done` + 资产 id。可用 `kmind feature-tree ensure`。
+- **功能树**：项目 vault 根目录始终维护 **`FEATURE_TREE.md`**（init / setup agent 会 ensure）。整理前对照表盘点；capture 后把行标为 `done` + 资产 id。可用 `kmind feature-tree ensure`。
 - **写代码 / 做计划前查库（场景召回）**：需求评估、架构设计、写开发计划、改模块 / 建表 / 定方案 / 多 I/O·并发·性能类实现 / 疑似踩坑 → **必须先** `kmind_pack`（可加 `kmind_search`）。查询词用**场景**（如「串行 await」「多请求并行」「扇出限流」），禁止只用仓库名；禁止盲写导致重复造轮子。
 - **命中后用法**：把模式卡的「适用场景 / 适用边界 / 实现方式 / 红线」写入方案，再按当前仓补代码锚点。
 - **定案后沉淀**：决策闭合、踩坑、可复用实践 → `kmind_capture_suggest` → `kmind_capture`（若 `capture.twoPhase=true` 则 `kmind_capture_propose` → 确认 → `kmind_capture_commit`）；用户不必说「记一下」。跨项目套路写入**个人经验**（`best_practice`/`pitfall`/`problem_solution`），正文必须含 `## 适用场景` 与 `## 适用边界`。

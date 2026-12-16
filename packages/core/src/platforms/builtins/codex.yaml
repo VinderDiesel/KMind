@@ -6,6 +6,12 @@ install:
   mcpConfigPath: "~/.codex/config.toml"
   format: toml
   mcpKeyPath: ["mcp_servers"]
-sessions: []
+sessions:
+  - glob: "~/.codex/sessions/**/*.jsonl"
+    format: codex-jsonl
+    projectFrom: none
+  - glob: "~/.codex/history/**/*.jsonl"
+    format: codex-jsonl
+    projectFrom: none
 verify:
   command: ["codex", "--version"]

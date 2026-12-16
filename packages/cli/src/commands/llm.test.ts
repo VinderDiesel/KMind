@@ -34,7 +34,6 @@ describe('llm commands', () => {
       registry,
       evolver,
       assetTypes,
-      adapters: [],
       json: true,
       vaultScope: 'project',
     };

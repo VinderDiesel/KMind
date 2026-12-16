@@ -6,6 +6,11 @@ install:
   mcpConfigPath: "~/.kiro/settings/mcp.json"
   format: json
   mcpKeyPath: ["mcpServers"]
-sessions: []
+sessions:
+  # Adapter honors KIRO_HOME; descriptor globs are static under ~ (plain
+  # role/content lines are the existing-parser equivalent).
+  - glob: "~/.kiro/sessions/**/*.jsonl"
+    format: plain-jsonl
+    projectFrom: none
 verify:
   command: ["kiro-cli", "--version"]

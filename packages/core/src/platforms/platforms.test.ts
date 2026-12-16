@@ -38,7 +38,7 @@ describe('platforms module', () => {
     await fs.rm(home, { recursive: true, force: true });
   });
 
-  it('given builtins when loadPlatformRegistry then includes all twelve ids', async () => {
+  it('given builtins when loadPlatformRegistry then includes all fourteen ids', async () => {
     const all = await loadPlatformRegistry({ homedir: home });
     const ids = all.map((d) => d.id).sort();
     expect(ids).toEqual([
@@ -53,7 +53,9 @@ describe('platforms module', () => {
       'openclaw',
       'orca',
       'qoder',
+      'qoder-cn',
       'trae',
+      'trae-cn',
     ]);
   });
 

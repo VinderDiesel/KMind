@@ -1,8 +1,10 @@
 export {
   runIngest,
+  ingestAllSessions,
   sessionIdFromPath,
   readSessionText,
   type IngestRunOptions,
+  type IngestAllSessionsOptions,
   type IngestReport,
   type IngestItem,
   type IngestSkip,
@@ -29,6 +31,7 @@ export {
   parseClaudeJsonl,
   parseCodexJsonl,
   parseDshJsonl,
+  parseCursorChatsJson,
   type ParseSessionOptions,
 } from './parsers.js';
 export {

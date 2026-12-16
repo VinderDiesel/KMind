@@ -5,14 +5,16 @@ import {
   assertValidCron,
   cronMatches,
   createLogger,
+  loadScheduleConfig,
   loadScheduleState,
   loadEvolutionQueue,
   markRunFinish,
   markRunStart,
   minuteSlot,
   nextCron,
-  runAdapterMaintenance,
+  loadPlatformRegistry,
   runEvolutionScan,
+  runPlatformMaintenance,
   runProjectOrganize,
   runIngest,
   createLlmClient,
@@ -30,7 +32,7 @@ import {
   findProjectVault,
   scheduleRegistryPath,
   type ScheduleJobId,
-  type AdapterMaintenanceResult,
+  type PlatformMaintenanceResult,
 } from '@kmind/core';
 import { KMindError, type KMindConfig } from '@kmind/shared';
 import type { AppContext } from '../context.js';
@@ -40,15 +42,18 @@ import { resolveCliEntry } from './adapters.js';
 const log = createLogger('schedule');
 
 /**
- * List adapters with cron, next fire, and last run.
+ * List platforms (descriptor ids) with cron, next fire, and last run.
+ * Reads config through `loadScheduleConfig`, which migrates the legacy
+ * `adapters:` schedule block to `platforms:` once on first access.
  */
 export async function cmdScheduleList(ctx: AppContext): Promise<void> {
-  const config = await ctx.vault.getConfig();
+  const config = await loadScheduleConfig(ctx.vault);
   const state = await loadScheduleState(ctx.vault);
+  const platformIds = await listRegistryPlatformIds();
   const now = new Date();
   const rows = [];
-  for (const adapter of ctx.adapters) {
-    const entry = config.adapters[adapter.name];
+  for (const id of platformIds) {
+    const entry = config.platforms[id];
     const cron = entry?.schedule?.trim() || null;
     const enabled = entry?.enabled !== false;
     let next: string | null = null;
@@ -60,9 +65,9 @@ export async function cmdScheduleList(ctx: AppContext): Promise<void> {
         next = null;
       }
     }
-    const run = state.runs[adapter.name];
+    const run = state.runs[id];
     rows.push({
-      name: adapter.name,
+      platform: id,
       enabled,
       cron,
       next,
@@ -76,28 +81,28 @@ export async function cmdScheduleList(ctx: AppContext): Promise<void> {
     {
       scheduleEnabled: config.schedule.enabled,
       tickSeconds: config.schedule.tickSeconds,
-      adapters: rows,
+      platforms: rows,
     },
     ctx.json,
   );
 }
 
 /**
- * Set per-adapter cron in config.yaml.
+ * Set per-platform cron in config.yaml.
  */
 export async function cmdScheduleSet(
   ctx: AppContext,
-  adapterName: string,
+  platformId: string,
   cron: string,
 ): Promise<void> {
-  ensureKnownAdapter(ctx, adapterName);
+  ensureKnownPlatform(await listRegistryPlatformIds(), platformId);
   assertValidCron(cron);
-  const config = await ctx.vault.getConfig();
-  const prev = config.adapters[adapterName] ?? {
+  const config = await loadScheduleConfig(ctx.vault);
+  const prev = config.platforms[platformId] ?? {
     enabled: true,
     config: {},
   };
-  config.adapters[adapterName] = {
+  config.platforms[platformId] = {
     ...prev,
     enabled: prev.enabled !== false,
     schedule: cron.trim(),
@@ -105,39 +110,39 @@ export async function cmdScheduleSet(
   };
   await ctx.vault.saveConfig(config);
   success(
-    { adapter: adapterName, schedule: cron.trim(), saved: true },
+    { platform: platformId, schedule: cron.trim(), saved: true },
     ctx.json,
   );
 }
 
 /**
- * Clear per-adapter cron.
+ * Clear per-platform cron.
  */
 export async function cmdScheduleUnset(
   ctx: AppContext,
-  adapterName: string,
+  platformId: string,
 ): Promise<void> {
-  ensureKnownAdapter(ctx, adapterName);
-  const config = await ctx.vault.getConfig();
-  const prev = config.adapters[adapterName];
+  ensureKnownPlatform(await listRegistryPlatformIds(), platformId);
+  const config = await loadScheduleConfig(ctx.vault);
+  const prev = config.platforms[platformId];
   if (!prev) {
-    success({ adapter: adapterName, schedule: null, saved: true }, ctx.json);
+    success({ platform: platformId, schedule: null, saved: true }, ctx.json);
     return;
   }
-  config.adapters[adapterName] = {
+  config.platforms[platformId] = {
     enabled: prev.enabled !== false,
     config: prev.config ?? {},
   };
   await ctx.vault.saveConfig(config);
-  success({ adapter: adapterName, schedule: null, saved: true }, ctx.json);
+  success({ platform: platformId, schedule: null, saved: true }, ctx.json);
 }
 
 /**
- * Run maintenance now for one or all scheduled adapters.
+ * Run maintenance now for one or all scheduled platforms.
  */
 export async function cmdScheduleRun(
   ctx: AppContext,
-  options: { adapter?: string; force?: boolean },
+  options: { platform?: string; force?: boolean; homedir?: string },
 ): Promise<void> {
   const payload = await executeScheduleRun(ctx, options);
   success(payload, ctx.json);
@@ -304,10 +309,10 @@ async function runScheduleForegroundLoop(ctx: AppContext): Promise<void> {
       const payload = await executeScheduleRun(ctx, { force: false });
       if (payload.ran.length > 0) {
         log.info('tick ran', {
-          adapters: payload.ran.map((r) => r.adapter),
+          platforms: payload.ran.map((r) => r.platform),
         });
       }
-      // Standalone evolution scan on healthCheck.schedule when no adapter ran.
+      // Standalone evolution scan on healthCheck.schedule when no platform ran.
       if (
         config.schedule.evolutionScan !== false &&
         !payload.evolution?.scanned
@@ -480,8 +485,9 @@ export async function cmdScheduleStop(ctx: AppContext): Promise<void> {
  * Daemon + schedule status snapshot.
  */
 export async function cmdScheduleStatus(ctx: AppContext): Promise<void> {
-  const config = await ctx.vault.getConfig();
+  const config = await loadScheduleConfig(ctx.vault);
   const state = await loadScheduleState(ctx.vault);
+  const platformIds = await listRegistryPlatformIds();
   const pidFile = schedulePidPath(ctx.vault);
   let pid: number | null = null;
   let alive = false;
@@ -493,19 +499,19 @@ export async function cmdScheduleStatus(ctx: AppContext): Promise<void> {
   }
   const now = new Date();
   const nextDue = [];
-  for (const adapter of ctx.adapters) {
-    const cron = config.adapters[adapter.name]?.schedule?.trim();
-    if (!cron || config.adapters[adapter.name]?.enabled === false) continue;
+  for (const id of platformIds) {
+    const cron = config.platforms[id]?.schedule?.trim();
+    if (!cron || config.platforms[id]?.enabled === false) continue;
     try {
       const n = nextCron(cron, now);
       nextDue.push({
-        adapter: adapter.name,
+        platform: id,
         cron,
         next: n?.toISOString() ?? null,
       });
     } catch {
       nextDue.push({
-        adapter: adapter.name,
+        platform: id,
         cron,
         next: null,
         invalid: true,
@@ -544,10 +550,10 @@ interface RunPayload {
   slot: string;
   force: boolean;
   ran: Array<{
-    adapter: string;
+    platform: string;
     ok: boolean;
     error?: string;
-    result?: AdapterMaintenanceResult;
+    result?: PlatformMaintenanceResult;
   }>;
   evolution?: {
     scanned: boolean;
@@ -882,43 +888,47 @@ function parseScheduleJobs(raw: string[]): ScheduleJobId[] {
 }
 
 /**
- * Shared runner for CLI `run` and daemon ticks.
+ * Shared runner for CLI `run` and daemon ticks. Maintenance is descriptor
+ * driven: targets come from the platform registry, cron entries from
+ * `config.platforms` (legacy `adapters:` migrated once on read).
  */
 export async function executeScheduleRun(
   ctx: AppContext,
-  options: { adapter?: string; force?: boolean },
+  options: { platform?: string; force?: boolean; homedir?: string } = {},
 ): Promise<RunPayload> {
-  const config = await ctx.vault.getConfig();
+  const config = await loadScheduleConfig(ctx.vault);
   const state = await loadScheduleState(ctx.vault);
+  const platformIds = await listRegistryPlatformIds(options.homedir);
   const now = new Date();
   const slot = minuteSlot(now);
-  const targets = resolveTargets(ctx, config, state, options, now, slot);
+  const targets = resolveTargets(platformIds, config, state, options, now, slot);
 
   const results: RunPayload['ran'] = [];
-  for (const name of targets) {
-    await markRunStart(ctx.vault, name, slot);
+  for (const id of targets) {
+    await markRunStart(ctx.vault, id, slot);
     try {
-      const result = await runAdapterMaintenance(
+      const result = await runPlatformMaintenance(
         ctx.vault,
         {
           sqlite: ctx.store,
           registry: ctx.registry,
           evolver: ctx.evolver,
-          adapters: ctx.adapters,
+          assetTypes: ctx.assetTypes,
+          homedir: options.homedir,
         },
-        name,
+        id,
       );
-      await markRunFinish(ctx.vault, name, true);
-      results.push({ adapter: name, ok: true, result });
+      await markRunFinish(ctx.vault, id, true);
+      results.push({ platform: id, ok: true, result });
       log.info('maintenance ok', {
-        adapter: name,
+        platform: id,
         durationMs: result.durationMs,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      await markRunFinish(ctx.vault, name, false, message);
-      results.push({ adapter: name, ok: false, error: message });
-      log.error('maintenance failed', { adapter: name, error: message });
+      await markRunFinish(ctx.vault, id, false, message);
+      results.push({ platform: id, ok: false, error: message });
+      log.error('maintenance failed', { platform: id, error: message });
     }
   }
 
@@ -959,38 +969,48 @@ export async function executeScheduleRun(
   };
 }
 
-function ensureKnownAdapter(ctx: AppContext, name: string): void {
-  if (!ctx.adapters.some((a) => a.name === name)) {
-    throw new KMindError(`Unknown adapter: ${name}`, {
+/**
+ * Platform ids from the descriptor registry (builtins + `~/.kmind/platforms`
+ * overlays); the schedule targets are exactly this list.
+ */
+async function listRegistryPlatformIds(homedir?: string): Promise<string[]> {
+  const descriptors = await loadPlatformRegistry({ homedir });
+  return descriptors.map((d) => d.id);
+}
+
+function ensureKnownPlatform(platformIds: string[], id: string): void {
+  if (!platformIds.includes(id)) {
+    throw new KMindError(`Unknown platform: ${id}`, {
       category: 'ADAPTER_ERROR',
       severity: 'medium',
       retryable: false,
-      suggestion: 'Run `kmind adapters list` to see available adapters',
+      suggestion:
+        'Run `kmind plugin list` to see platforms; install with `kmind setup agent <id>`',
     });
   }
 }
 
 function resolveTargets(
-  ctx: AppContext,
+  platformIds: string[],
   config: KMindConfig,
   state: Awaited<ReturnType<typeof loadScheduleState>>,
-  options: { adapter?: string; force?: boolean },
+  options: { platform?: string; force?: boolean },
   now: Date,
   slot: string,
 ): string[] {
-  const names = options.adapter
-    ? [options.adapter]
-    : ctx.adapters.map((a) => a.name);
+  const names = options.platform
+    ? [options.platform]
+    : platformIds;
 
   const out: string[] = [];
   for (const name of names) {
-    ensureKnownAdapter(ctx, name);
-    const entry = config.adapters[name];
+    ensureKnownPlatform(platformIds, name);
+    const entry = config.platforms[name];
     if (entry?.enabled === false) continue;
     const cron = entry?.schedule?.trim();
 
     if (options.force) {
-      if (options.adapter) {
+      if (options.platform) {
         out.push(name);
         continue;
       }

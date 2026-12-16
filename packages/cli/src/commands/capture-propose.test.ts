@@ -56,7 +56,6 @@ describe('CLI capture-propose field passthrough', () => {
       registry,
       evolver,
       assetTypes,
-      adapters: [],
       json: true,
       vaultScope: 'project',
     };

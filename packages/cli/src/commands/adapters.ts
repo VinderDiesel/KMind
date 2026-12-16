@@ -1,14 +1,9 @@
-import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PROJECT_VAULT_DIRNAME, projectVaultPath } from '@kmind/core';
+import { detectPlatform, loadPlatformRegistry } from '@kmind/core';
 import { KMindError } from '@kmind/shared';
 import type { AppContext } from '../context.js';
-import { success, fail } from '../exit.js';
-import { ensureProjectFeatureTree } from './feature-tree.js';
-import { findGitRoot } from './find-git-root.js';
-import { installProjectAgentContext } from './project-context.js';
-import { installSkillsForAdapter } from './skills.js';
+import { fail, success } from '../exit.js';
 
 /**
  * Absolute path to this CLI entry (`packages/cli/dist/index.js`).
@@ -55,15 +50,24 @@ export function withResolvedMcpLaunch(
 }
 
 /**
- * List adapters with detect status.
+ * Deprecated compatibility view: list platform descriptors in the old
+ * adapter row shape (`{ name, version, detected }`). Prints a deprecation
+ * notice first; `kmind plugin list` is the supported command now.
+ * Detection skips the verify subprocess (path-presence checks only) so the
+ * view stays fast.
  */
 export async function cmdAdaptersList(ctx: AppContext): Promise<void> {
+  process.stdout.write(
+    'adapters 已并入平台描述符，请改用 kmind plugin list / kmind setup agent\n',
+  );
+  const descriptors = await loadPlatformRegistry();
   const rows = [];
-  for (const a of ctx.adapters) {
+  for (const d of descriptors) {
+    const detected = await detectPlatform(d, { skipVerifyCommand: true });
     rows.push({
-      name: a.name,
-      version: a.version,
-      detected: await a.detect(),
+      name: d.id,
+      version: d.versionRange ?? 'descriptor',
+      detected: detected.detected,
     });
   }
   success(rows, ctx.json);
@@ -80,149 +84,22 @@ export interface AdaptersInstallOptions {
 }
 
 /**
- * Install MCP config (+ bundled Agent Skills) for a named adapter.
+ * Retired: adapters merged into platform descriptors. Always fails with a
+ * pointer to `kmind setup agent <id>` (descriptor-driven MCP + skills install).
  */
 export async function cmdAdaptersInstall(
   ctx: AppContext,
   name: string,
-  options: AdaptersInstallOptions = {},
+  _options: AdaptersInstallOptions = {},
 ): Promise<void> {
-  const adapter = ctx.adapters.find((a) => a.name === name);
-  if (!adapter) {
-    fail(
-      new KMindError(`Unknown adapter: ${name}`, {
-        category: 'ADAPTER_ERROR',
-        severity: 'medium',
-        retryable: false,
-        suggestion: 'Run `kmind adapters list` to see available adapters',
-      }),
-      ctx.json,
-    );
-  }
-
-  const cwd = options.cwd ?? process.cwd();
-  let vaultForMcp: string | undefined;
-  let targetPath = adapter.getMcpConfig().targetPath;
-  let repoRoot: string | undefined;
-
-  if (options.project) {
-    repoRoot = (await findGitRoot(cwd)) ?? undefined;
-    if (!repoRoot) {
-      fail(
-        new KMindError('adapters install --project requires a git repository', {
-          category: 'CONFIG_ERROR',
-          severity: 'high',
-          retryable: false,
-          suggestion: 'cd into the business repo, run `kmind init --project`, then retry',
-        }),
-        ctx.json,
-      );
-    }
-    vaultForMcp = projectVaultPath(repoRoot);
-    try {
-      await fs.access(path.join(vaultForMcp, 'config.yaml'));
-    } catch {
-      fail(
-        new KMindError(`Project vault missing: ${vaultForMcp}`, {
-          category: 'CONFIG_ERROR',
-          severity: 'high',
-          retryable: false,
-          suggestion: 'Run `kmind init --project` in the repo root first',
-        }),
-        ctx.json,
-      );
-    }
-    if (name === 'cursor') {
-      targetPath = path.join(repoRoot, '.cursor', 'mcp.json');
-    }
-  }
-
-  const tpl = adapter.getMcpConfig();
-  const content = withResolvedMcpLaunch(tpl.content, {
-    vault: vaultForMcp,
-  });
-  await fs.mkdir(path.dirname(targetPath), { recursive: true });
-  let existing: Record<string, unknown> = {};
-  try {
-    existing = JSON.parse(await fs.readFile(targetPath, 'utf8')) as Record<
-      string,
-      unknown
-    >;
-  } catch {
-    existing = {};
-  }
-  const merged = deepMerge(existing, content);
-  await fs.writeFile(targetPath, JSON.stringify(merged, null, 2), 'utf8');
-
-  let skills: Awaited<ReturnType<typeof installSkillsForAdapter>> = [];
-  if (!options.skipSkills) {
-    try {
-      skills = await installSkillsForAdapter(name, {
-        project: options.project,
-        cwd: repoRoot ?? cwd,
-      });
-    } catch {
-      skills = [];
-    }
-  }
-
-  let agentContext;
-  let featureTree;
-  if (options.project && repoRoot && vaultForMcp) {
-    try {
-      featureTree = await ensureProjectFeatureTree(vaultForMcp);
-    } catch {
-      featureTree = undefined;
-    }
-    try {
-      agentContext = await installProjectAgentContext(repoRoot);
-    } catch {
-      agentContext = undefined;
-    }
-  }
-
-  success(
-    {
-      installed: true,
-      targetPath,
-      vault: vaultForMcp ?? null,
-      vaultDirname: options.project ? PROJECT_VAULT_DIRNAME : null,
-      featureTree,
-      content: merged,
-      skills,
-      agentContext,
-      hint: options.project
-        ? `MCP pinned to ${vaultForMcp}. Keep FEATURE_TREE.md updated when capturing. Reload Cursor / new Agent chat; kmind_status must show this vaultPath.`
-        : skills.length > 0
-          ? 'MCP + skills installed. Restart the terminal (or /reload-skills). Without --project, MCP uses cwd discovery → often ~/.kmind.'
-          : 'MCP installed. Run `kmind skills install ' +
-            name +
-            '` to add Agent Skills.',
-    },
+  fail(
+    new KMindError(`adapters install is retired (${name})`, {
+      category: 'ADAPTER_ERROR',
+      severity: 'medium',
+      retryable: false,
+      suggestion:
+        'adapters 已并入平台描述符，请改用 `kmind setup agent <id>`（如 `kmind setup agent cursor`）；平台清单见 `kmind plugin list`',
+    }),
     ctx.json,
   );
-}
-
-function deepMerge(
-  a: Record<string, unknown>,
-  b: Record<string, unknown>,
-): Record<string, unknown> {
-  const out = { ...a };
-  for (const [k, v] of Object.entries(b)) {
-    if (
-      v &&
-      typeof v === 'object' &&
-      !Array.isArray(v) &&
-      typeof out[k] === 'object' &&
-      out[k] !== null
-    ) {
-      out[k] = deepMerge(
-        out[k] as Record<string, unknown>,
-        v as Record<string, unknown>,
-      );
-    } else {
-      out[k] = v;
-    }
-  }
-  return out;
 }

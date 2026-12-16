@@ -1,37 +1,42 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import type { Adapter, McpConfigTemplate } from '@kmind/core';
 import type { SessionMessage, SessionRecord } from '@kmind/shared';
 import { SessionRecordSchema } from '@kmind/shared';
 
-const execFileAsync = promisify(execFile);
+export interface QoderAdapterOptions {
+  /** Adapter/terminal id, e.g. `qoder` or `qoder-cn`. Defaults to `qoder`. */
+  name?: string;
+  /** Home-relative data directory, e.g. `.qoder` or `.qoder-cn`. */
+  dirName?: string;
+}
 
 /**
- * Qoder terminal adapter.
+ * Qoder terminal adapter. Parameterized so CN editions (`.qoder-cn`) reuse
+ * the same session layout without code duplication.
  */
 export class QoderAdapter implements Adapter {
-  readonly name = 'qoder';
+  readonly name: string;
   readonly version = '1.0.0';
+  private readonly dirName: string;
+
+  constructor(options: QoderAdapterOptions = {}) {
+    this.name = options.name ?? 'qoder';
+    this.dirName = options.dirName ?? '.qoder';
+  }
 
   async detect(): Promise<boolean> {
     try {
-      await execFileAsync('which', ['qoder']);
+      await fs.access(path.join(os.homedir(), this.dirName));
       return true;
     } catch {
-      try {
-        await fs.access(path.join(os.homedir(), '.qoder'));
-        return true;
-      } catch {
-        return false;
-      }
+      return false;
     }
   }
 
   async getSessionPaths(): Promise<string[]> {
-    return walkJsonl(path.join(os.homedir(), '.qoder', 'sessions'));
+    return walkJsonl(path.join(os.homedir(), this.dirName, 'sessions'));
   }
 
   async parseSession(sessionPath: string): Promise<SessionRecord> {
@@ -53,7 +58,7 @@ export class QoderAdapter implements Adapter {
       }
     }
     return SessionRecordSchema.parse({
-      terminal: 'qoder',
+      terminal: this.name,
       sessionId: path.basename(sessionPath, path.extname(sessionPath)),
       startedAt: messages[0]?.timestamp ?? new Date().toISOString(),
       messages,
@@ -63,7 +68,7 @@ export class QoderAdapter implements Adapter {
 
   getMcpConfig(): McpConfigTemplate {
     return {
-      targetPath: path.join(os.homedir(), '.qoder', 'mcp.json'),
+      targetPath: path.join(os.homedir(), this.dirName, 'mcp.json'),
       content: {
         mcpServers: {
           kmind: { command: 'kmind', args: ['mcp-serve'] },

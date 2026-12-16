@@ -20,18 +20,18 @@ describe('KMindConfigSchema', () => {
     expect(result.success).toBe(false);
   });
 
-  it('given adapter schedule when parse then keeps cron string', () => {
+  it('given platform schedule when parse then keeps cron string', () => {
     const result = KMindConfigSchema.safeParse({
       version: '0.1.0',
       vaultPath: '/tmp/.kmind',
-      adapters: {
+      platforms: {
         cursor: { enabled: true, schedule: '0 */6 * * *' },
       },
       schedule: { enabled: true, tickSeconds: 30 },
     });
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data.adapters.cursor?.schedule).toBe('0 */6 * * *');
+      expect(result.data.platforms.cursor?.schedule).toBe('0 */6 * * *');
       expect(result.data.schedule.enabled).toBe(true);
       expect(result.data.schedule.tickSeconds).toBe(30);
       expect(result.data.schedule.overlap).toBe('skip');

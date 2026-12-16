@@ -2,7 +2,12 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { KMindError, type KMindConfig, type IngestSource } from '@kmind/shared';
+import {
+  KMindError,
+  type KMindConfig,
+  type IngestSource,
+  type PlatformDescriptor,
+} from '@kmind/shared';
 import type { Vault } from '../storage/vault.js';
 import {
   getIngestWatermark,
@@ -261,6 +266,64 @@ export async function runIngest(
       summarizeRedactions({ total: redactionHitsTotal } as never) ||
       `total:${redactionHitsTotal}`,
   };
+}
+
+/** Options for descriptor-driven session ingest (see `ingestAllSessions`). */
+export interface IngestAllSessionsOptions {
+  /** Platform descriptors; only entries with non-empty `sessions` are used. */
+  descriptors: PlatformDescriptor[];
+  policy?: IngestPolicy;
+  minMessages?: number;
+  maxPerRun?: number;
+  autoReview?: KMindConfig['ingest']['autoReview'];
+  /** Test hook: expand `~` globs against this home instead of os.homedir(). */
+  homedir?: string;
+  dryRun?: boolean;
+  now?: Date;
+}
+
+/**
+ * Ingest sessions declared by platform descriptors (registry-driven capture).
+ * Maps every `descriptor.sessions` entry to an IngestSource (`platform` =
+ * descriptor id) and delegates to `runIngest`, so watermark idempotency,
+ * redaction and `.trace.json` sidecars behave exactly like config sources.
+ * Descriptors without sessions contribute nothing; an empty result is a
+ * no-op report (policy=draft default), never an error.
+ */
+export async function ingestAllSessions(
+  vault: Vault,
+  options: IngestAllSessionsOptions,
+): Promise<IngestReport> {
+  const sources: IngestSource[] = [];
+  for (const descriptor of options.descriptors) {
+    for (const session of descriptor.sessions ?? []) {
+      sources.push({
+        platform: descriptor.id,
+        glob: session.glob,
+        format: session.format,
+      });
+    }
+  }
+  if (sources.length === 0) {
+    return {
+      ran: false,
+      effectivePolicy: options.policy ?? 'draft',
+      ingested: 0,
+      items: [],
+      skipped: [],
+      redactionsSummary: '',
+    };
+  }
+  return runIngest(vault, {
+    sources,
+    policy: options.policy,
+    minMessages: options.minMessages,
+    maxPerRun: options.maxPerRun,
+    autoReview: options.autoReview,
+    homedir: options.homedir,
+    dryRun: options.dryRun,
+    now: options.now,
+  });
 }
 
 /** Write daily candidate digest under audit/proposals/ingest-<date>.json. */

@@ -53,7 +53,6 @@ describe('cmdCapture incident derives_from links', () => {
       registry,
       evolver,
       assetTypes,
-      adapters: [],
       json: true,
       vaultScope: 'project',
     };

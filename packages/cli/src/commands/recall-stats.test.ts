@@ -48,7 +48,6 @@ describe('cmdRecallStats', () => {
       registry: {} as AppContext['registry'],
       evolver: {} as AppContext['evolver'],
       assetTypes: {} as AppContext['assetTypes'],
-      adapters: [],
       vaultScope: 'project',
     } as AppContext;
 

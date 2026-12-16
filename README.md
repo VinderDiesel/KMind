@@ -11,14 +11,13 @@ Unify Claude Code, Cursor, Qoder, Codex & Kiro sessions into a queryable knowled
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 [![MCP](https://img.shields.io/badge/MCP-Compatible-purple)](https://modelcontextprotocol.io)
-[![GitHub Stars](https://img.shields.io/github/stars/VinderDiesel/KMind?style=social)](https://github.com/VinderDiesel/KMind)
 
 ### Agent 一句话接入（Cursor / Kiro / Claude Code…）
 
 把下面整段复制给你当前的 AI Agent，人只需在结束后 **Reload Window / 重启 Agent** 一次：
 
 ```text
-请在当前仓库根目录把 KMind 装好并接入本 IDE：若本机没有 `kmind` 命令，先 clone https://github.com/VinderDiesel/KMind.git，在该仓执行 `pnpm install && pnpm build`，确保 `~/.local/bin` 在 PATH；然后回到我当前业务仓根目录执行 `kmind setup agent <本IDE：trae|cursor|qoder|claude-code|codex|kiro>`（一条命令完成 MCP 注入 + skills + AGENTS/CLAUDE 协议段 + doctor 自检；旧路径 `kmind setup --adapter <id>` 仍可用），再 `kmind status` 确认 vault 指向 `.kmind-knowledge/` 且 MCP 已钉死；不要手动改 mcp.json；最后告诉我需要 Reload Window。之后写代码前按 AGENTS.md 触发信号表先 `kmind_pack`（场景词、brief 一次），定案后 `kmind_capture_suggest`→`kmind_capture`。
+请在当前仓库根目录把 KMind 装好并接入本 IDE：若本机没有 `kmind` 命令，先 clone git@git.frontnode.net:di/kmind.git，在该仓执行 `pnpm install && pnpm build`，确保 `~/.local/bin` 在 PATH；然后回到我当前业务仓根目录执行 `kmind setup agent <本IDE：trae|trae-cn|cursor|qoder|qoder-cn|claude-code|codex|kiro|deepseek-harness>`（一条命令完成 MCP 注入 + skills + AGENTS/CLAUDE 协议段 + doctor 自检），再 `kmind status` 确认 vault 指向 `.kmind-knowledge/` 且 MCP 已钉死；不要手动改 mcp.json；最后告诉我需要 Reload Window。之后写代码前按 AGENTS.md 触发信号表先 `kmind_pack`（场景词、brief 一次），定案后 `kmind_capture_suggest`→`kmind_capture`。
 ```
 
 示例（Cursor）：把 `<本IDE：…>` 换成 `cursor`。Kiro 用 `kiro`。已装过 CLI 时可从 `kmind setup …` 起跑。
@@ -52,7 +51,7 @@ Unify Claude Code, Cursor, Qoder, Codex & Kiro sessions into a queryable knowled
 12. [数据存储](#数据存储)
 13. [本地知识 UI](#本地知识-ui)
 14. [自动整理 Schedule](#自动整理-schedule)
-15. [Monorepo 与适配器](#monorepo-与适配器)
+15. [Monorepo 与平台接入](#monorepo-与平台接入)
 16. [开发](#开发)
 17. [文档索引](#文档索引)
 18. [Roadmap](#roadmap)
@@ -80,7 +79,7 @@ Unify Claude Code, Cursor, Qoder, Codex & Kiro sessions into a queryable knowled
 
 | 特性 | 说明 |
 |:---|:---|
-| **多终端插件式接入** | Adapter 接入 Claude Code、Cursor、Qoder、Codex、Kiro；新增终端通常少于 200 行 |
+| **多平台一键接入** | 平台描述符接入 Trae、Cursor、Qoder、Claude Code、Codex、Kiro、DSH 等 14 个平台；`kmind setup agent <id>` 一条命令，新增平台只需加一个 YAML |
 | **MCP + Skills 原生** | `kmind setup` 一键写入 MCP + Skills；`kmind-capture` / `kmind-code-bridge` |
 | **团队项目 Vault** | `kmind setup`（git 仓内）→ `.kmind-knowledge/`；知识随 git 流动；hooks 自动 reindex |
 | **Bootstrap 知识初始化** | `bootstrap wizard` 一键向导；LLM 写卡 + autoReview 升知识（跳过则草稿默认搜不到）；coverage 验收 |
@@ -106,7 +105,7 @@ Unify Claude Code, Cursor, Qoder, Codex & Kiro sessions into a queryable knowled
 ### 从源码安装（当前推荐）
 
 ```bash
-git clone https://github.com/VinderDiesel/KMind.git
+git clone git@git.frontnode.net:di/kmind.git
 cd KMind
 pnpm install
 pnpm build
@@ -141,7 +140,7 @@ kmind status         # 一眼看 vault / MCP 钉死 / daemon；给出下一步
 
 - git 仓内默认走**项目 vault**；无 git 时走个人 `~/.kmind`
 - 强制：`kmind setup --project` / `kmind setup --personal`
-- 其它终端：`kmind setup --adapter claude-code`（可重复 `--adapter`）
+- 其它终端：`kmind setup agent <id>`（trae / cursor / qoder / claude-code / codex / kiro / deepseek-harness 等，`kmind plugin list` 查看全部）
 - 装完后用 MCP `kmind_status` 确认 `vaultPath` 指向 `.kmind-knowledge/`
 
 ### Vault 解析顺序
@@ -156,11 +155,9 @@ kmind status         # 一眼看 vault / MCP 钉死 / daemon；给出下一步
 
 ```bash
 kmind init --project                 # 或 kmind init（个人）
-kmind adapters install cursor --project
-kmind adapters list
-# 可选：其它 adapter / 仅 skills
-kmind adapters install claude-code --project
-kmind skills install --all
+kmind setup agent cursor             # MCP 注入 + skills + 协议段 + doctor
+kmind plugin list                    # 平台接入矩阵
+kmind skills install --all           # 仅安装 skills
 ```
 
 不加 `--project` 时 MCP 常因 cwd 落到 `~/.kmind`；`project=` 过滤 ≠ vault 隔离。
@@ -210,7 +207,7 @@ git commit -m "chore: add team KMind project vault"
 
 | 行为 | 谁做 | 说明 |
 |:---|:---|:---|
-| 查知识 | Agent / MCP | 写模块前 `kmind_pack`；须 `kmind setup`（或 `adapters install … --project`）钉死 vault |
+| 查知识 | Agent / MCP | 写模块前 `kmind_pack`；须 `kmind setup`（或 `kmind setup agent <id>`）钉死 vault |
 | 拉同事知识 | `git pull` | hooks：`post-merge` / `post-checkout` → `reindex` |
 | 沉淀 | Agent 定案后 capture | 落盘 `knowledge/`；`pre-commit` stage 允许路径 |
 | 推送 | 照常 `git push` | **不**静默 push |
@@ -319,7 +316,7 @@ MCP：`kmind_bootstrap_preview` / `status` / `mark` / `delegate`；capture 可�
 
 禁止只捞架构总览作答；九类资产按场景组合使用（见 `AGENTS.md` §3、Skill `kmind-code-bridge`）。
 
-Skills：`kmind-capture`、`kmind-code-bridge`（仓库 `skills/`；`adapters install` / `skills install` 分发）。
+Skills：`kmind-capture`、`kmind-code-bridge`（仓库 `skills/`；`setup agent` / `skills install` 分发）。
 
 ---
 
@@ -353,7 +350,7 @@ kmind evolution status
                        │ MCP / Skills
 ┌──────────────────────┼──────────────────────────────────────┐
 │                 KMind Core Engine                            │
-│  MCP Server · Adapter Registry · Bootstrap · Compiler        │
+│  MCP Server · Platform Registry · Bootstrap · Compiler        │
 │  Query (search/pack) · Evolution · Coverage · Health         │
 │  Storage: Markdown (SoT) + SQLite (rebuildable) + Ontology   │
 └──────────────────────────────────────────────────────────────┘
@@ -367,7 +364,7 @@ kmind evolution status
 | **Knowledge** | 知识资产页 + 实体/概念 + 双向链接 | 可审核、可演化 |
 | **Index** | SQLite FTS + 向量 + 图谱 | `kmind reindex` 可重建 |
 
-分层：`cli` / `mcp-server` / `ui` → `@kmind/core` → Vault；adapters 仅依赖公开接口。  
+分层：`cli` / `mcp-server` / `ui` → `@kmind/core` → Vault。  
 详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 ---
@@ -378,7 +375,7 @@ kmind evolution status
 
 | 命令 | 说明 |
 |:---|:---|
-| `kmind setup` | 一键：init + adapters/skills；git 仓默认项目 vault |
+| `kmind setup` | 一键：init + skills + MCP；git 仓默认项目 vault |
 | `kmind status` | 一眼就绪：vault / MCP 钉死 / daemon / next |
 | `kmind init` | 仅初始化 Vault；`--project` 建仓内 vault（进阶） |
 | `kmind feature-tree` | `FEATURE_TREE.md` 确保 / 维护 |
@@ -400,9 +397,12 @@ kmind evolution status
 | `kmind reindex` | 从 Markdown 重建 SQLite |
 | `kmind mcp-serve` | MCP：IDE 用 stdio；`--daemon` 后台 HTTP |
 | `kmind ui` | 本地只读知识 UI（`127.0.0.1:7821`） |
-| `kmind adapters list\|install` | 适配器与 MCP 配置 |
+| `kmind setup agent <id>` | 平台一键接入：MCP + skills + 协议段 + doctor 自检 |
+| `kmind plugin list\|install\|doctor\|uninstall` | 平台接入矩阵（描述符驱动，14 平台） |
+| `kmind ingest` | 按平台描述符增量采集会话（watermark） |
+| `kmind trace dsh` | 分析 DSH 执行轨迹中 kmind 召回的实际效果 |
 | `kmind skills install` | 安装 Agent Skills |
-| `kmind schedule …` | 按 adapter cron 自动整理 |
+| `kmind schedule …` | 按平台 cron 自动整理 |
 | `kmind experience …` | 个人经验库（跨平台全局 vault；语言→行业→卡；候选/日报/审核/Git sync） |
 | `kmind hook <event>` | 生命周期 Hook |
 
@@ -552,7 +552,7 @@ kmind --personal schedule start --daemon
 
 ## 自动整理 Schedule
 
-按 **每个 adapter** 配置 5 字段 cron；`kmind schedule start` 轮询到期后执行：
+按 **每个平台**（描述符 id）配置 5 字段 cron；`kmind schedule start` 轮询到期后执行：
 
 `capture(raw) → compile → lint → reindex`
 
@@ -560,7 +560,7 @@ kmind --personal schedule start --daemon
 
 ```yaml
 # ~/.kmind/config.yaml 或项目 vault config.yaml
-adapters:
+platforms:
   cursor:
     enabled: true
     schedule: "0 */6 * * *"
@@ -575,7 +575,7 @@ schedule:
 ```bash
 kmind schedule set cursor --cron "0 */6 * * *"
 kmind schedule list
-kmind schedule run --adapter cursor --force
+kmind schedule run --platform cursor --force
 kmind schedule start --daemon
 kmind schedule status
 kmind schedule stop
@@ -585,40 +585,41 @@ kmind schedule stop
 
 ---
 
-## Monorepo 与适配器
+## Monorepo 与平台接入
 
 | 包 | 说明 |
 |:---|:---|
 | `@kmind/cli` | 命令行入口 |
-| `@kmind/core` | 存储 / 本体 / 编译 / 检索 / bootstrap / 健康 |
+| `@kmind/core` | 存储 / 本体 / 编译 / 检索 / bootstrap / 健康 / 平台注册表 |
 | `@kmind/mcp-server` | MCP Server |
 | `@kmind/shared` | 共享类型与 Zod schema |
 | `@kmind/freshness-judge` | 时效判定器。无权重时检索只用规则；训练见 `packages/freshness-judge/train` |
-| `@kmind/adapter-*` | Claude Code / Cursor / Qoder / Codex / Kiro |
 | `@kmind/ui` | 本地只读 Web UI |
 
-实现 `Adapter` 即可接入新终端：
+接入新平台 = 在 `packages/core/src/platforms/builtins/` 加一个描述符 YAML（MCP 注入路径、会话 glob 与 format、verify 命令），无需写代码：
 
-```typescript
-export class MyAdapter implements Adapter {
-  name = 'my-terminal';
-  version = '1.0.0';
-
-  async detect(): Promise<boolean> { /* ... */ }
-  async getSessionPaths(): Promise<string[]> { /* ... */ }
-  async parseSession(path: string): Promise<SessionRecord> { /* ... */ }
-  getMcpConfig(): McpConfigTemplate { /* ... */ }
-}
+```yaml
+id: my-ide
+label: My IDE
+install:
+  kind: config-inject
+  mcpConfigPath: "~/.my-ide/mcp.json"
+  format: json
+  mcpKeyPath: ["mcpServers"]
+sessions:
+  - glob: "~/.my-ide/sessions/**/*.jsonl"
+    format: plain-jsonl
 ```
 
-详见 [docs/ADAPTER_GUIDE.md](docs/ADAPTER_GUIDE.md)。
+用户也可用 `~/.kmind/platforms/<id>.yaml` 覆盖同名描述符。
+详见 [docs/PLATFORM_MATRIX.md](docs/PLATFORM_MATRIX.md) 与 [docs/PLATFORM_GUIDE.md](docs/PLATFORM_GUIDE.md)（平台接入指南）。
 
 ---
 
 ## 开发
 
 ```bash
-git clone https://github.com/VinderDiesel/KMind.git
+git clone git@git.frontnode.net:di/kmind.git
 cd KMind
 pnpm install
 pnpm build
@@ -642,7 +643,7 @@ pnpm typecheck
 | [EVAL.md](docs/EVAL.md) | 任务级评估（时间切分 + 消融 + 防泄漏红线） |
 | [MCP_TOOLS.md](docs/MCP_TOOLS.md) | MCP 工具手册 |
 | [TRAINING.md](packages/freshness-judge/train/TRAINING.md) | 从零训练时效判定器（权重不进 git） |
-| [ADAPTER_GUIDE.md](docs/ADAPTER_GUIDE.md) | 适配器开发 |
+| [PLATFORM_GUIDE.md](docs/PLATFORM_GUIDE.md) | 平台接入指南（描述符） |
 | [TEAM_VAULT_ACCEPTANCE.md](docs/TEAM_VAULT_ACCEPTANCE.md) | 团队 vault 验收 |
 | [ADR-001](docs/adr/001-asset-type-registry.md) | 资产类型注册 |
 | [ADR-002](docs/adr/002-intelligence-flywheel.md) | 智能飞轮 |
@@ -654,8 +655,8 @@ pnpm typecheck
 ## Roadmap
 
 - [x] M1：核心引擎（存储 + 本体 + 图谱 + MCP Server）
-- [x] M2：首个适配器（Claude Code）+ 自动捕获 + 分类
-- [x] M3：多终端适配器（Cursor / Qoder / Codex / Kiro）+ Registry
+- [x] M2：首个平台会话接入（Claude Code）+ 自动捕获 + 分类
+- [x] M3：多终端接入（Cursor / Qoder / Codex / Kiro）+ 平台注册表
 - [x] M4：导出/导入增强 + Git 集成（联邦另开）
 - [x] M5：知识健康可视化 + 图谱 UI（`kmind ui`）
 - [x] 智能飞轮：pack / suggest-capture / coverage / evolution（ADR-002）

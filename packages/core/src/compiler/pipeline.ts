@@ -24,7 +24,8 @@ import type { OntologyEvolver } from '../ontology/ontology-evolver.js';
 import type { AssetTypeRegistry } from '../asset-types/registry.js';
 import { DiagnosticCollector } from '../observability/diagnostic-collector.js';
 import { traceLifecycle } from '../observability/trace.js';
-import type { Adapter } from '../adapters/types.js';
+import { ingestAllSessions } from '../ingest/run-ingest.js';
+import { loadPlatformRegistry } from '../platforms/registry.js';
 import { assessCaptureQuality } from './capture-quality.js';
 import { sanitizeTitle } from './title.js';
 
@@ -70,7 +71,8 @@ export interface PipelineDeps {
   assetTypes?: AssetTypeRegistry;
   classifier?: Classifier;
   embedder?: Embedder;
-  adapters?: Adapter[];
+  /** Test hook: expand descriptor session globs against this home. */
+  homedir?: string;
 }
 
 export interface CompilePipeline {
@@ -121,7 +123,7 @@ class PipelineImpl implements CompilePipeline {
     this.diagnostics.clear();
     const blob = new BlobStore(this.vault.rawDir);
     const markdown = new MarkdownStore(this.vault.knowledgeDir);
-    const capture = new CaptureStage(this.vault.rawDir, blob, this.diagnostics);
+    const capture = new CaptureStage(this.vault.rawDir);
     const assetTypes = this.deps.assetTypes;
     const classifier =
       this.deps.classifier ?? new HeuristicClassifier(assetTypes);
@@ -140,10 +142,26 @@ class PipelineImpl implements CompilePipeline {
     const requireProject = vaultConfig.capture.requireProject ?? true;
     const allowSessions = isSessionCompileAllowed(compileSessions);
 
-    // Optional adapter capture into raw/ only (compile still gated below).
+    // Optional descriptor capture into raw/ only (compile still gated below).
     if (autoCapture) {
-      for (const adapter of this.deps.adapters ?? []) {
-        await capture.captureFromAdapter(adapter);
+      try {
+        const descriptors = await loadPlatformRegistry({
+          homedir: this.deps.homedir,
+        });
+        await ingestAllSessions(this.vault, {
+          descriptors,
+          policy: 'draft',
+          homedir: this.deps.homedir,
+        });
+      } catch (err) {
+        this.diagnostics.add({
+          category: 'CAPTURE_ERROR',
+          severity: 'medium',
+          message: `Descriptor session ingest failed: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+          suggestion: 'Check platform descriptors / session paths; compile continues with existing raw',
+        });
       }
     }
 

@@ -8,7 +8,7 @@ Interaction boundaries take priority over package boundaries.
 |:---|:---|:---|
 | `Vault` | `storage/vault.ts` | cli, mcp-server, compiler, query |
 | `CompilePipeline` | `compiler/pipeline.ts` | cli |
-| `Adapter` | `adapters/types.ts` | adapters/*, cli |
+| `Adapter` (legacy) | `adapters/types.ts` | `packages/adapters/*` only — legacy internals, no new consumers; platform integration goes through descriptors (`platforms/builtins/*.yaml`) |
 | `QueryEngine` | `query/types.ts` | cli, mcp-server |
 | `OntologyRegistry` | `ontology/ontology-registry.ts` | compiler, mcp-server |
 

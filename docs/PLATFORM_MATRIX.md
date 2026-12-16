@@ -1,6 +1,6 @@
 # 平台兼容矩阵
 
-12 个内置平台描述符位于 `packages/core/src/platforms/builtins/*.yaml`；用户可用 `~/.kmind/platforms/<id>.yaml` 覆盖同名描述符。
+14 个内置平台描述符位于 `packages/core/src/platforms/builtins/*.yaml`；用户可用 `~/.kmind/platforms/<id>.yaml` 覆盖同名描述符。
 
 ## 形态定义
 
@@ -23,6 +23,8 @@
 | `trae` | A | 项目级 `.trae/mcp.json` + 全局 `~/.trae-cn/mcp.json`（键 `mcpServers.kmind`） | 项目级需 `--project-path`（或仓库内执行）；全局兜底 | 无 | ledger、detect、两个目标的 MCP `kmind` 键 |
 | `cursor` | A | `~/.cursor/mcp.json`（键 `mcpServers.kmind`） | 改用户 mcp.json；保留其它 server | 无 | ledger、detect、MCP `kmind` 键 |
 | `qoder` | A | `~/.qoder/mcp.json`（键 `mcpServers.kmind`） | 改用户 mcp.json | `~/.qoder/sessions/**/*.jsonl`（`plain-jsonl`） | ledger、detect、MCP `kmind` 键、sessions 父目录 |
+| `qoder-cn` | A | `~/.qoder-cn/mcp.json`（键 `mcpServers.kmind`） | 改用户 mcp.json | `~/.qoder-cn/sessions/**/*.jsonl`（`plain-jsonl`） | ledger、detect（`~/.qoder-cn` 存在）、MCP `kmind` 键、sessions 父目录 |
+| `trae-cn` | A | 项目级 `.trae/mcp.json` + 全局 `~/.trae-cn/mcp.json`（键 `mcpServers.kmind`） | 同 `trae`；为 CN 桌面版显式入口 | 无（会话存于内部存储，仅拾取未来 `~/.trae-cn/sessions/**/*.jsonl`） | ledger、detect（`~/.trae-cn` 或 App Support/Trae CN）、两个目标的 MCP `kmind` 键 |
 | `claude-code` | A | 项目级 `.mcp.json`（键 `mcpServers.kmind`；**不碰** `~/.claude.json`） | 必须 `--project-path` 或在目标仓库内执行；技能目录 `~/.claude/skills` | 无 | ledger、detect（verify `claude` 或项目配置存在）、MCP `kmind` 键 |
 | `codex` | A | `~/.codex/config.toml`（TOML 段 `[mcp_servers.kmind]`） | **文本级追加**，保留注释与其它表；卸载仅删 kmind 段 | 无 | ledger、detect、TOML 段存在 |
 | `kiro` | A | `~/.kiro/settings/mcp.json`（键 `mcpServers.kmind`） | 改用户 mcp.json | 无 | ledger、detect、MCP `kmind` 键 |

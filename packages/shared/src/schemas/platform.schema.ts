@@ -25,6 +25,8 @@ export const PlatformSessionFormatEnum = z.enum([
   'plain-jsonl',
   /** DeepSeek Harness v4 event stream: `{ type, seq, time, data }` lines. */
   'dsh-jsonl',
+  /** Cursor chats whole-file JSON: `{ messages: [{ role, content|text, … }] }`. */
+  'cursor-chats-json',
 ]);
 export type PlatformSessionFormat = z.infer<typeof PlatformSessionFormatEnum>;
 

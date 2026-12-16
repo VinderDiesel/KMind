@@ -3,6 +3,19 @@ import { AutoReviewPolicySchema } from './auto-review.schema.js';
 import { LlmConfigSchema } from './llm.schema.js';
 import { SyncConflictPolicyEnum } from './experience.schema.js';
 
+/**
+ * One platform's schedule entry under `config.platforms.<descriptorId>`.
+ */
+export const PlatformScheduleEntrySchema = z.object({
+  enabled: z.boolean().default(true),
+  /**
+   * 5-field cron (min hour dom month dow). Empty/absent = not auto-scheduled.
+   */
+  schedule: z.string().optional(),
+  config: z.record(z.unknown()).default({}),
+});
+export type PlatformScheduleEntry = z.infer<typeof PlatformScheduleEntrySchema>;
+
 export const KMindConfigSchema = z.object({
   version: z.string(),
   vaultPath: z.string(),
@@ -24,7 +37,7 @@ export const KMindConfigSchema = z.object({
     .default({}),
   capture: z
     .object({
-      /** Pull new sessions from adapters into raw/ during compile. */
+      /** Pull new sessions from platform descriptors into raw/ during compile. */
       autoCapture: z.boolean().default(false),
       /**
        * Allow compiling `sessions/` raw into knowledge.
@@ -58,21 +71,14 @@ export const KMindConfigSchema = z.object({
       strictTopic: z.boolean().default(false),
     })
     .default({}),
-  adapters: z
-    .record(
-      z.object({
-        enabled: z.boolean().default(true),
-        /**
-         * 5-field cron (min hour dom month dow). Empty/absent = not auto-scheduled.
-         */
-        schedule: z.string().optional(),
-        config: z.record(z.unknown()).default({}),
-      }),
-    )
-    .default({}),
+  /**
+   * Per-platform schedule entries, keyed by platform descriptor id
+   * (formerly `adapters.<name>`; migrated once on read by the schedule CLI).
+   */
+  platforms: z.record(PlatformScheduleEntrySchema).default({}),
   /**
    * Long-running `kmind schedule start` daemon settings.
-   * Per-adapter cron lives under `adapters.<name>.schedule`.
+   * Per-platform cron lives under `platforms.<id>.schedule`.
    */
   schedule: z
     .object({

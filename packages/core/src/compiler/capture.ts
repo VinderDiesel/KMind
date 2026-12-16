@@ -4,27 +4,15 @@ import type {
   AssetLink,
   CodeAnchor,
   KnowledgeType,
-  SessionRecord,
 } from '@kmind/shared';
 import {
   AssetLinkSchema,
   CodeAnchorSchema,
   KnowledgeAssetIdPattern,
   KnowledgeTypeIdSchema,
-  SessionRecordSchema,
 } from '@kmind/shared';
-import type { Adapter } from '../adapters/types.js';
-import type { BlobStore } from '../storage/blob-store.js';
-import type { DiagnosticCollector } from '../observability/diagnostic-collector.js';
 import type { RawCandidate } from './classifier.js';
 import { sanitizeTitle } from './title.js';
-
-export interface CapturedRaw {
-  relativePath: string;
-  absolutePath: string;
-  session: SessionRecord;
-  hash: string;
-}
 
 interface RawLine {
   content?: string;
@@ -49,14 +37,12 @@ interface RawLine {
 }
 
 /**
- * Capture sessions from adapters and/or existing raw files into immutable storage.
+ * Capture stage: lists raw files and turns raw files into compile candidates.
+ * Session collection itself is descriptor-driven (see `ingestAllSessions` in
+ * the ingest engine, invoked from the compile pipeline under capture.autoCapture).
  */
 export class CaptureStage {
-  constructor(
-    private readonly rawDir: string,
-    private readonly blobStore: BlobStore,
-    private readonly diagnostics: DiagnosticCollector,
-  ) {}
+  constructor(private readonly rawDir: string) {}
 
   /**
    * List existing raw JSONL/MD files under raw/.
@@ -65,56 +51,6 @@ export class CaptureStage {
     const results: string[] = [];
     await walk(this.rawDir, results);
     return results;
-  }
-
-  /**
-   * Capture from an adapter into raw/sessions/YYYY-MM-DD/.
-   */
-  async captureFromAdapter(adapter: Adapter): Promise<CapturedRaw[]> {
-    const captured: CapturedRaw[] = [];
-    let paths: string[] = [];
-    try {
-      paths = await adapter.getSessionPaths();
-    } catch (cause) {
-      this.diagnostics.add({
-        category: 'ADAPTER_ERROR',
-        severity: 'medium',
-        message: `Adapter ${adapter.name} getSessionPaths failed`,
-        suggestion: 'Check terminal installation paths',
-      });
-      void cause;
-      return captured;
-    }
-
-    for (const sessionPath of paths) {
-      try {
-        const session = await adapter.parseSession(sessionPath);
-        const parsed = SessionRecordSchema.parse(session);
-        const day = parsed.startedAt.slice(0, 10);
-        const relativePath = path.join(
-          'sessions',
-          day,
-          `${adapter.name}-${parsed.sessionId}.jsonl`,
-        );
-        const content = parsed.messages.map((m) => JSON.stringify(m)).join('\n') + '\n';
-        const abs = await this.blobStore.writeRaw(relativePath, content);
-        captured.push({
-          relativePath,
-          absolutePath: abs,
-          session: parsed,
-          hash: this.blobStore.hash(content),
-        });
-      } catch (err) {
-        this.diagnostics.add({
-          category: 'CAPTURE_ERROR',
-          severity: 'low',
-          message: `Failed to capture ${sessionPath}: ${String(err)}`,
-          path: sessionPath,
-          suggestion: 'Skip and continue; fix session format if needed',
-        });
-      }
-    }
-    return captured;
   }
 
   /**

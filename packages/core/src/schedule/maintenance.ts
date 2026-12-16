@@ -1,22 +1,20 @@
-import type { Adapter } from '../adapters/types.js';
-import { CaptureStage } from '../compiler/capture.js';
 import {
   createPipeline,
   type CompileResult,
   type PipelineDeps,
 } from '../compiler/pipeline.js';
 import { runHealthCheck, type HealthReport } from '../health/checker.js';
-import { DiagnosticCollector } from '../observability/diagnostic-collector.js';
-import { BlobStore } from '../storage/blob-store.js';
+import { ingestAllSessions } from '../ingest/run-ingest.js';
+import { getPlatformDescriptor } from '../platforms/registry.js';
 import type { Vault } from '../storage/vault.js';
-import { KMindError } from '@kmind/shared';
 
 export interface MaintenanceDeps extends PipelineDeps {
-  adapters: Adapter[];
+  /** Test hook: expand descriptor session globs against this home. */
+  homedir?: string;
 }
 
-export interface AdapterMaintenanceResult {
-  adapter: string;
+export interface PlatformMaintenanceResult {
+  platform: string;
   captured: number;
   compile: Pick<
     CompileResult,
@@ -28,30 +26,27 @@ export interface AdapterMaintenanceResult {
 }
 
 /**
- * Run full maintenance for one adapter: capture → compile → lint → reindex.
- * Does not enable global autoCapture; only the named adapter is pulled into raw/.
- * Session dual-gate still applies during compile.
+ * Run full maintenance for one platform descriptor: ingest → compile → lint →
+ * reindex. Only the named platform's session globs are pulled into raw/
+ * (watermark-idempotent via the ingest engine); global capture.autoCapture is
+ * intentionally not enabled here. Session dual-gate still applies during
+ * compile, so raw sessions never become knowledge without config + env.
  */
-export async function runAdapterMaintenance(
+export async function runPlatformMaintenance(
   vault: Vault,
   deps: MaintenanceDeps,
-  adapterName: string,
-): Promise<AdapterMaintenanceResult> {
+  platformId: string,
+): Promise<PlatformMaintenanceResult> {
   const start = Date.now();
-  const adapter = deps.adapters.find((a) => a.name === adapterName);
-  if (!adapter) {
-    throw new KMindError(`Unknown adapter: ${adapterName}`, {
-      category: 'ADAPTER_ERROR',
-      severity: 'medium',
-      retryable: false,
-      suggestion: 'Run `kmind adapters list` to see available adapters',
-    });
-  }
+  const descriptor = await getPlatformDescriptor(platformId, {
+    homedir: deps.homedir,
+  });
 
-  const diagnostics = new DiagnosticCollector();
-  const blob = new BlobStore(vault.rawDir);
-  const capture = new CaptureStage(vault.rawDir, blob, diagnostics);
-  const captured = await capture.captureFromAdapter(adapter);
+  const report = await ingestAllSessions(vault, {
+    descriptors: [descriptor],
+    policy: 'draft',
+    homedir: deps.homedir,
+  });
 
   const pipeline = createPipeline(vault, {
     sqlite: deps.sqlite,
@@ -59,7 +54,7 @@ export async function runAdapterMaintenance(
     evolver: deps.evolver,
     classifier: deps.classifier,
     embedder: deps.embedder,
-    // Intentionally omit adapters so compile does not re-pull everyone via autoCapture.
+    // autoCapture stays per vault config — do not re-pull every platform here.
   });
   const compile = await pipeline.run({ incremental: true });
 
@@ -68,8 +63,8 @@ export async function runAdapterMaintenance(
   const assetCount = await deps.sqlite.countAssets();
 
   return {
-    adapter: adapterName,
-    captured: captured.length,
+    platform: platformId,
+    captured: report.items.length,
     compile: {
       processed: compile.processed,
       created: compile.created,

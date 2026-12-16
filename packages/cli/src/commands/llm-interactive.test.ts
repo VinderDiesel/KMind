@@ -71,7 +71,6 @@ describe('llm interactive commands', () => {
       registry: new OntologyRegistry(),
       evolver: new OntologyEvolver(vault.ontologyDir, new OntologyRegistry()),
       assetTypes: await createAssetTypeRegistry(vault.assetTypesDir),
-      adapters: [],
       json: false,
       vaultScope: 'project',
     };

@@ -14,7 +14,6 @@ export async function cmdCompile(
     registry: ctx.registry,
     evolver: ctx.evolver,
     assetTypes: ctx.assetTypes,
-    adapters: ctx.adapters,
   });
   const result = await pipeline.run({
     incremental: options.incremental ?? true,

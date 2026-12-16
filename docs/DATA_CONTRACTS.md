@@ -42,7 +42,7 @@ Canonical Zod schemas live in `packages/shared/src/schemas/`.
 
 ## Config
 
-- Vault path, embedding, capture, adapters, healthCheck
+- Vault path, embedding, capture, platforms (schedule keys), healthCheck
 - `capture.minConfidence` (default `0.6`): compile hard gate for non-manual raw
 - `capture.compileSessions` (default `false`) **and** env `KMIND_COMPILE_SESSIONS=1`: double lock — sessions never become knowledge by accident
 - `capture.requireQualityGate` (default `true`): pipeline rejects manual raw that fails `assessCaptureQuality` (明细 + 一卡一事)

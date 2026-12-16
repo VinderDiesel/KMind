@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createVault } from '../storage/vault.js';
@@ -310,6 +310,71 @@ describe('compile pipeline root gates', () => {
     expect(applicability?.paths).toEqual(['packages/core/src/**']);
     expect(applicability?.versions).toEqual(['>=1.0']);
     expect(applicability?.excluded).toEqual(['fixtures']);
+    store.close();
+  });
+
+  it('given autoCapture with descriptor sessions when run then ingests raw + watermark without publishing', async () => {
+    const vault = createVault(dir);
+    await vault.init();
+    const cfg = await vault.getConfig();
+    cfg.capture.autoCapture = true;
+    await vault.saveConfig(cfg);
+
+    const home = path.join(dir, 'home');
+    mkdirSync(path.join(home, '.kmind', 'platforms'), { recursive: true });
+    writeFileSync(
+      path.join(home, '.kmind', 'platforms', 'testplat.yaml'),
+      [
+        'id: testplat',
+        'label: Test Plat',
+        'install:',
+        '  kind: sidecar-only',
+        '  mcpConfigPath: "~/testplat.json"',
+        '  format: json',
+        'sessions:',
+        '  - glob: "~/testplat/sessions/**/*.jsonl"',
+        '    format: plain-jsonl',
+        '    projectFrom: none',
+        'verify:',
+        '  command: ["testplat", "--version"]',
+        '',
+      ].join('\n'),
+    );
+    const sessionsDir = path.join(home, 'testplat', 'sessions');
+    mkdirSync(sessionsDir, { recursive: true });
+    const roles = ['user', 'assistant'];
+    writeFileSync(
+      path.join(sessionsDir, 's1.jsonl'),
+      `${Array.from({ length: 4 }, (_, i) =>
+        JSON.stringify({
+          role: roles[i % 2],
+          content: `capture line ${i}`,
+          timestamp: new Date(
+            Date.parse('2026-10-20T00:00:00.000Z') + i * 1000,
+          ).toISOString(),
+        }),
+      ).join('\n')}\n`,
+    );
+
+    const store = new SqliteStore(vault.indexPath);
+    await store.migrate();
+    const registry = new OntologyRegistry();
+    registry.load(await loadOntology(vault.ontologyDir));
+
+    const pipeline = createPipeline(vault, { sqlite: store, registry, homedir: home });
+    const result = await pipeline.run({ incremental: false });
+
+    const rawFile = path.join(vault.rawDir, 'sessions', 'testplat', 's1.jsonl');
+    expect(() => readFileSync(rawFile, 'utf8')).not.toThrow();
+    expect(readFileSync(rawFile, 'utf8')).toContain('capture line 0');
+    const state = JSON.parse(
+      readFileSync(path.join(vault.auditDir, 'ingest-state.json'), 'utf8'),
+    ) as { watermarks: Record<string, unknown> };
+    expect(state.watermarks['testplat::s1']).toBeDefined();
+    // Dual gate: captured raw stays skipped (no config + env consent), never an asset.
+    expect(result.processed).toBeGreaterThanOrEqual(1);
+    expect(result.skipped).toBeGreaterThanOrEqual(1);
+    expect(result.created).toBe(0);
     store.close();
   });
 });

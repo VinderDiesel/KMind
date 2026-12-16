@@ -10,6 +10,11 @@ install:
   mcpKeyPath: ["mcpServers"]
 skills:
   dir: "~/.claude/skills"
-sessions: []
+sessions:
+  # Projects dir names encode the workspace path, but run-ingest does not
+  # resolve projectFrom (parsers comment: upstream concern) → none.
+  - glob: "~/.claude/projects/**/*.jsonl"
+    format: claude-jsonl
+    projectFrom: none
 verify:
   command: ["claude", "--version"]

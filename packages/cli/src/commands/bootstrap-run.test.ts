@@ -64,7 +64,6 @@ describe('cmdBootstrapRun', () => {
       registry,
       evolver,
       assetTypes,
-      adapters: [],
       json: true,
       vaultScope: 'project',
     };

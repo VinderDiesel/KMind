@@ -433,6 +433,34 @@ export function parseDshJsonl(
 }
 
 /**
+ * Cursor chats whole-file JSON: `{ messages: [{ role, content|text, timestamp,
+ * toolName?, toolInput?, toolOutput? }] }` (ported from the cursor adapter
+ * parseSession; unparseable files land as a single truncated user message).
+ */
+export function parseCursorChatsJson(
+  raw: string,
+  options: ParseSessionOptions,
+): SessionRecord {
+  const messages: SessionMessage[] = [];
+  try {
+    const data = JSON.parse(raw) as { messages?: unknown };
+    if (Array.isArray(data.messages)) {
+      for (const m of data.messages) {
+        if (!m || typeof m !== 'object') continue;
+        messages.push(toMessage(m as PlainLine, 'assistant'));
+      }
+    }
+  } catch {
+    messages.push({
+      role: 'user',
+      content: raw.slice(0, 2000),
+      timestamp: new Date().toISOString(),
+    });
+  }
+  return finish(options.sessionId, messages, options, 'manual');
+}
+
+/**
  * Dispatch by session format name (from descriptor `format`).
  * Falls back to plain-jsonl for unknown formats (schemas allow free strings).
  */
@@ -450,6 +478,8 @@ export function parseSessionByFormat(
       return parseCodexJsonl(raw, options);
     case 'dsh-jsonl':
       return parseDshJsonl(raw, options);
+    case 'cursor-chats-json':
+      return parseCursorChatsJson(raw, options);
     case 'plain-jsonl':
     default:
       return parsePlainJsonl(raw, options);

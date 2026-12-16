@@ -53,7 +53,6 @@ describe('experience onboard wizard', () => {
       registry,
       evolver: new OntologyEvolver(vault.ontologyDir, registry),
       assetTypes: await createAssetTypeRegistry(vault.assetTypesDir),
-      adapters: [],
       json: false,
       vaultScope: 'personal',
     };

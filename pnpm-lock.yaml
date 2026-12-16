@@ -259,23 +259,37 @@ importers:
         specifier: ^5.8.2
         version: 5.9.3
 
-  packages/cli:
+  packages/adapters/qoder-cn:
     dependencies:
-      '@kmind/adapter-claude-code':
-        specifier: workspace:*
-        version: link:../adapters/claude-code
-      '@kmind/adapter-codex':
-        specifier: workspace:*
-        version: link:../adapters/codex
-      '@kmind/adapter-cursor':
-        specifier: workspace:*
-        version: link:../adapters/cursor
-      '@kmind/adapter-kiro':
-        specifier: workspace:*
-        version: link:../adapters/kiro
       '@kmind/adapter-qoder':
         specifier: workspace:*
-        version: link:../adapters/qoder
+        version: link:../qoder
+      '@kmind/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@kmind/shared':
+        specifier: workspace:*
+        version: link:../../shared
+    devDependencies:
+      typescript:
+        specifier: ^5.6.0
+        version: 5.9.3
+
+  packages/adapters/trae-cn:
+    dependencies:
+      '@kmind/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@kmind/shared':
+        specifier: workspace:*
+        version: link:../../shared
+    devDependencies:
+      typescript:
+        specifier: ^5.6.0
+        version: 5.9.3
+
+  packages/cli:
+    dependencies:
       '@kmind/core':
         specifier: workspace:*
         version: link:../core

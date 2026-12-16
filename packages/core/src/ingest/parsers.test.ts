@@ -5,6 +5,7 @@ import {
   parseClaudeJsonl,
   parseCodexJsonl,
   parseDshJsonl,
+  parseCursorChatsJson,
 } from './parsers.js';
 
 describe('plain-jsonl parser', () => {
@@ -290,5 +291,42 @@ describe('dsh-jsonl parser (DeepSeek Harness v4 events)', () => {
     expect(trace.endedAt).toBe(new Date(T0 + 13).toISOString());
     // Injected block still excluded from conversation messages.
     expect(rec.messages).toHaveLength(2);
+  });
+});
+
+describe('cursor-chats-json parser', () => {
+  it('given whole-file JSON messages when parse then maps role/content/timestamp', () => {
+    const raw = JSON.stringify({
+      messages: [
+        { role: 'user', content: 'hello', timestamp: '2026-12-14T02:00:00.000Z' },
+        {
+          role: 'assistant',
+          text: 'fallback text field',
+          timestamp: '2026-12-14T02:00:05.000Z',
+          toolName: 'shell',
+        },
+        { content: 'no role defaults assistant' },
+      ],
+    });
+    const rec = parseCursorChatsJson(raw, {
+      sessionId: 'chat-1',
+      platform: 'cursor',
+    });
+    expect(rec.sessionId).toBe('chat-1');
+    expect(rec.messages).toHaveLength(3);
+    expect(rec.messages[0]).toMatchObject({ role: 'user', content: 'hello' });
+    expect(rec.messages[1]).toMatchObject({
+      role: 'assistant',
+      content: 'fallback text field',
+      toolName: 'shell',
+    });
+    expect(rec.messages[2]!.role).toBe('assistant');
+  });
+
+  it('given unparseable JSON when parse then single truncated user message', () => {
+    const rec = parseCursorChatsJson('not json {{', { sessionId: 'chat-2' });
+    expect(rec.messages).toHaveLength(1);
+    expect(rec.messages[0]!.role).toBe('user');
+    expect(rec.messages[0]!.content).toBe('not json {{');
   });
 });

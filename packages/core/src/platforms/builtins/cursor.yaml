@@ -4,8 +4,24 @@ docsUrl: https://cursor.com
 install:
   kind: config-inject
   mcpConfigPath: "~/.cursor/mcp.json"
+  projectMcpConfigPath: ".cursor/mcp.json"
   format: json
   mcpKeyPath: ["mcpServers"]
-sessions: []
+sessions:
+  # projects/ holds per-workspace agent transcripts (jsonl lines with
+  # role/content — same shape the cursor adapter produced).
+  - glob: "~/.cursor/projects/**/*.jsonl"
+    format: plain-jsonl
+    projectFrom: none
+  - glob: "~/.cursor/projects/**/*.json"
+    format: cursor-chats-json
+    projectFrom: none
+  # chats/ stores whole-file JSON { messages: [...] }.
+  - glob: "~/.cursor/chats/**/*.jsonl"
+    format: plain-jsonl
+    projectFrom: none
+  - glob: "~/.cursor/chats/**/*.json"
+    format: cursor-chats-json
+    projectFrom: none
 verify:
   command: ["cursor", "--version"]

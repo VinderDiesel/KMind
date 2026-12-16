@@ -47,7 +47,9 @@ describe('cmdPlugin*', () => {
       'openclaw',
       'orca',
       'qoder',
+      'qoder-cn',
       'trae',
+      'trae-cn',
     ]);
   });
 

@@ -1,9 +1,17 @@
+import path from 'node:path';
+import {
+  getPlatformDescriptor,
+  installPlatform,
+  loadPlatformRegistry,
+  projectVaultPath,
+} from '@kmind/core';
 import { KMindError } from '@kmind/shared';
 import type { AppContext } from '../context.js';
 import { success } from '../exit.js';
-import { cmdAdaptersInstall } from './adapters.js';
+import { resolveCliEntry } from './adapters.js';
 import { findGitRoot } from './find-git-root.js';
 import { cmdInit } from './init.js';
+import { findSkillsPackRoot } from './skills.js';
 import { cmdStatus } from './status.js';
 
 export interface SetupOptions {
@@ -11,10 +19,12 @@ export interface SetupOptions {
   project?: boolean;
   /** Force personal vault (`~/.kmind`). */
   personal?: boolean;
-  /** Adapters to install; default `['cursor']`. */
+  /** Platform descriptor ids to install; default `['cursor']`. */
   adapters?: string[];
   cwd?: string;
   vault?: string;
+  /** Test hook: expand descriptor paths against this home. */
+  homedir?: string;
   /** Persist ingest block (project mode). */
   ingestPolicy?: 'off' | 'draft' | 'auto';
   ingestSources?: Array<{ platform: string; glob: string; format: string }>;
@@ -42,7 +52,9 @@ export async function resolveSetupProjectMode(
 }
 
 /**
- * One-shot idempotent setup: init vault + install MCP/skills adapters + status.
+ * One-shot idempotent setup: init vault + descriptor-driven MCP/skills
+ * install per platform + status. Platform names are validated against the
+ * platform registry (adapters merged into descriptors).
  */
 export async function cmdSetup(
   ctx: AppContext,
@@ -54,18 +66,20 @@ export async function cmdSetup(
     personal: options.personal,
     cwd,
   });
-  const adapters =
+  const platforms =
     options.adapters && options.adapters.length > 0
       ? options.adapters
       : ['cursor'];
 
-  for (const name of adapters) {
-    if (!ctx.adapters.some((a) => a.name === name)) {
-      throw new KMindError(`Unknown adapter: ${name}`, {
+  const descriptors = await loadPlatformRegistry({ homedir: options.homedir });
+  const known = new Set(descriptors.map((d) => d.id));
+  for (const id of platforms) {
+    if (!known.has(id)) {
+      throw new KMindError(`Unknown platform: ${id}`, {
         category: 'ADAPTER_ERROR',
         severity: 'medium',
         retryable: false,
-        suggestion: 'Run `kmind adapters list` to see available adapters',
+        suggestion: 'Run `kmind plugin list` to see available platforms',
       });
     }
   }
@@ -78,8 +92,27 @@ export async function cmdSetup(
     ingestSources: options.ingestSources,
   });
 
-  for (const name of adapters) {
-    await cmdAdaptersInstall(ctx, name, { project, cwd });
+  const repoRoot = project ? (await findGitRoot(cwd)) ?? path.resolve(cwd) : undefined;
+  let skillsPackRoot: string | undefined;
+  try {
+    skillsPackRoot = await findSkillsPackRoot();
+  } catch {
+    skillsPackRoot = undefined;
+  }
+  for (const id of platforms) {
+    const descriptor = await getPlatformDescriptor(id, {
+      homedir: options.homedir,
+    });
+    await installPlatform(id, {
+      homedir: options.homedir,
+      cliEntry: resolveCliEntry(),
+      vault: repoRoot ? projectVaultPath(repoRoot) : ctx.vault.root,
+      skillsPackRoot,
+      skipSkills: skillsPackRoot === undefined,
+      // Setup installs by intent, not by detect — same as the old adapters path.
+      force: true,
+      repoRoot: descriptor.install.projectMcpConfigPath ? repoRoot : undefined,
+    });
   }
 
   const snapshot = await cmdStatus({
@@ -93,7 +126,7 @@ export async function cmdSetup(
     {
       ok: snapshot.ready,
       mode: project ? 'project' : 'personal',
-      adapters,
+      platforms,
       vaultPath: snapshot.vault.path,
       ready: snapshot.ready,
       next: snapshot.next,

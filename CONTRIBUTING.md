@@ -29,7 +29,7 @@ pnpm typecheck
 ## PR review standards
 
 - Must not break R-01–R-08 iron rules.
-- Adapter packages must stay under 200 lines and pass contract tests.
+- New platforms go in descriptor YAML (`packages/core/src/platforms/builtins/*.yaml`); a new session format needs a parser branch + unit test in `packages/core/src/ingest/parsers.ts`.
 - Schema changes require updates to `docs/DATA_CONTRACTS.md`.
 
 ## DCO

@@ -85,7 +85,7 @@ Skills（`kmind-capture` / `kmind-code-bridge`）是细则；本文是**默认�
 
 - 禁止跨层：cli → core → storage
 - core 不依赖任何适配器
-- adapters 仅依赖 shared 与 core 公开接口
+- 平台接入一律走 descriptor（`packages/core/src/platforms/builtins/*.yaml`）；`packages/adapters/*` 为遗留内部件，禁止新增引用
 - 循环依赖视为编译错误
 
 ### 测试与提交
@@ -102,7 +102,7 @@ Skills（`kmind-capture` / `kmind-code-bridge`）是细则；本文是**默认�
 
 - `docs/DATA_CONTRACTS.md`
 - `docs/ARCHITECTURE.md`
-- `docs/ADAPTER_GUIDE.md`
+- `docs/PLATFORM_GUIDE.md`（平台接入指南 · descriptor）
 - `docs/MCP_TOOLS.md`
 - `docs/adr/002-intelligence-flywheel.md`
 

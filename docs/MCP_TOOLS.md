@@ -41,6 +41,6 @@ Write/sensitive tools require confirmation or `autoApprove` whitelist (M2).
 
 **System ingest hygiene:** 「整理某系统」— `kmind_bootstrap_preview` → per group `kmind_bootstrap_delegate` → dig → `capture_suggest`→`capture` (optional `bootstrapTask` / `kmind_bootstrap_mark`) → hub → `kmind_coverage`. Bootstrap/DigPacket ≠ complete. Optional: `kmind bootstrap apply-tree|sync-tree|status|mark`. Do not claim complete under `type_mono`.
 
-**Capture hygiene:** default `capture.compileSessions=false` — adapter session JSONL stays in `raw/` and is not promoted to knowledge unless you opt in. Same raw path updates the same asset id (no churn). Use CLI `kmind purge-sessions` to drop noisy session-derived assets after a polluted compile.
+**Capture hygiene:** default `capture.compileSessions=false` — platform session JSONL stays in `raw/` and is not promoted to knowledge unless you opt in. Same raw path updates the same asset id (no churn). Use CLI `kmind purge-sessions` to drop noisy session-derived assets after a polluted compile.
 
 **Lint:** `kmind lint` includes `coverage_*` rules (shallow children, duplicate overviews, empty hubs).
