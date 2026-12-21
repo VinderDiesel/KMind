@@ -1,11 +1,13 @@
 import { promises as fs } from 'node:fs';
+import path from 'node:path';
 import {
   KMindError,
   type PlatformDescriptor,
   type PluginLedgerEntry,
 } from '@kmind/shared';
+import { projectVaultPath } from '../storage/resolve-vault.js';
 import { assertPlatformDetected, detectPlatform } from './detect.js';
-import { upsertPluginLedgerEntry } from './ledger.js';
+import { loadPluginLedger, upsertPluginLedgerEntry } from './ledger.js';
 import { buildKmindMcpEntry } from './mcp-entry.js';
 import {
   mergePlatformMcpConfig,
@@ -27,14 +29,18 @@ export interface InstallPlatformOptions extends HomedirOptions {
   http?: boolean;
   httpHost?: string;
   httpPort?: number;
-  vault?: string;
   skipSkills?: boolean;
   /** Root containing kmind-capture/SKILL.md. Required when skills are installed. */
   skillsPackRoot?: string;
   dryRun?: boolean;
   /** Skip detect (tests / explicit override). */
   force?: boolean;
-  /** Repo root for `install.projectMcpConfigPath` descriptors. */
+  /**
+   * Repo root for `install.projectMcpConfigPath` descriptors. Project-scope
+   * targets pin `--vault <repoRoot>/.kmind-knowledge`; global-scope targets
+   * are never pinned (runtime cwd resolution falls back to the personal
+   * vault), so one machine-wide config can serve every workspace.
+   */
   repoRoot?: string;
 }
 
@@ -89,7 +95,20 @@ export async function installPlatform(
         });
       }
 
+      // Ledger tells us which keys kmind itself wrote → stale entries may be
+      // rewritten (self-heal); foreign registrations stay untouched.
+      const priorLedger = await loadPluginLedger(options);
+      const managedPaths = new Set(
+        (priorLedger.installed[id]?.files ?? []).map((f) =>
+          path.resolve(f.path),
+        ),
+      );
+
       if (descriptor.install.kind === 'cordis-patch') {
+        const patchPath = expandUserPath(
+          descriptor.install.mcpConfigPath!,
+          options,
+        );
         mcpResults.push(
           await mergeCordisPatchConfig(descriptor, {
             homedir: options.homedir,
@@ -98,14 +117,10 @@ export async function installPlatform(
             pluginName: descriptor.install.pluginName ?? '',
             serverConfig: buildCordisServerConfig(options),
             dryRun: options.dryRun,
+            overwriteManaged: managedPaths.has(path.resolve(patchPath)),
           }),
         );
       } else {
-        const serverEntry = buildKmindMcpEntry({
-          cliEntry: options.cliEntry || 'kmind',
-          http: options.http,
-          vault: options.vault,
-        });
         const targets = resolveInstallTargets(descriptor, {
           homedir: options.homedir,
           profile: options.profile,
@@ -123,14 +138,23 @@ export async function installPlatform(
             },
           );
         }
-        for (const targetPath of targets) {
+        for (const target of targets) {
+          const serverEntry = buildKmindMcpEntry({
+            cliEntry: options.cliEntry || 'kmind',
+            http: options.http,
+            vault:
+              target.scope === 'project' && options.repoRoot
+                ? projectVaultPath(options.repoRoot)
+                : undefined,
+          });
           mcpResults.push(
             await mergePlatformMcpConfig(descriptor, {
               homedir: options.homedir,
               profile: options.profile,
               serverEntry,
               dryRun: options.dryRun,
-              targetPath,
+              targetPath: target.path,
+              overwriteManaged: managedPaths.has(path.resolve(target.path)),
             }),
           );
         }
@@ -253,10 +277,9 @@ function buildCordisServerConfig(
       failOnStartupError: true,
     };
   }
-  const args =
-    options.vault && options.vault.length > 0
-      ? [options.cliEntry, '--vault', options.vault, 'mcp-serve']
-      : [options.cliEntry, 'mcp-serve'];
+  // Global profile → never pin a vault: the server resolves the project
+  // vault from the agent's cwd and falls back to the personal vault.
+  const args = [options.cliEntry, 'mcp-serve'];
   return {
     serverName: 'kmind',
     transport: 'stdio',

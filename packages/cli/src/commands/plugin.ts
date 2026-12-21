@@ -64,7 +64,6 @@ export async function cmdPluginInstall(
       profile: options.profile,
       cliEntry: resolveCliEntry(),
       http: options.http,
-      vault: ctx.vault.root,
       skipSkills: options.skipSkills,
       skillsPackRoot,
       dryRun: options.dryRun,

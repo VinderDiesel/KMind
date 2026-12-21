@@ -32,14 +32,14 @@ describe('collectReadyStatus', () => {
     expect(snap.next).toMatch(/kmind setup/);
   });
 
-  it('given vault without mcp pin when status then not ready', async () => {
+  it('given vault without mcp pin when status then ready via cwd resolution', async () => {
     const vaultPath = path.join(dir, PROJECT_VAULT_DIRNAME);
     const vault = createVault(vaultPath);
     await vault.init();
 
     const snap = await collectReadyStatus({ cwd: dir });
     expect(snap.vault.exists).toBe(true);
-    expect(snap.ready).toBe(false);
+    expect(snap.ready).toBe(true);
     expect(snap.mcpPin.pinned).toBe(false);
     expect(snap.next).toMatch(/pin MCP|kmind setup/i);
   });

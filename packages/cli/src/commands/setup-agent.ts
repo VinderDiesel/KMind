@@ -134,7 +134,6 @@ async function setupOnePlatform(
   const install = await installPlatform(id, {
     homedir: options.homedir,
     cliEntry: options.cliEntry,
-    vault: ctx.vault.root,
     skillsPackRoot: options.skillsPackRoot,
     dryRun: options.dryRun,
     force: options.force,

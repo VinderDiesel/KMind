@@ -190,6 +190,121 @@ describe('platforms module', () => {
     ]);
   });
 
+  it('given stale project pin in global config when install again then rewrites unpinned', async () => {
+    await fs.mkdir(path.join(home, '.openclaw'), { recursive: true });
+    const mcpPath = path.join(home, '.openclaw', 'mcp.json');
+    const opts = {
+      homedir: home,
+      cliEntry: '/tmp/fake-kmind-cli.js',
+      skipSkills: true,
+      force: true,
+    } as const;
+    await installPlatform('openclaw', opts);
+    // Simulate the old installer pinning a project vault into the global file.
+    await fs.writeFile(
+      mcpPath,
+      JSON.stringify(
+        {
+          mcpServers: {
+            kmind: {
+              command: 'node',
+              args: [
+                '/tmp/fake-kmind-cli.js',
+                '--vault',
+                '/some/repo/.kmind-knowledge',
+                'mcp-serve',
+              ],
+            },
+          },
+        },
+        null,
+        2,
+      ) + '\n',
+      'utf8',
+    );
+
+    const second = await installPlatform('openclaw', opts);
+    expect(second.mcp?.wrote).toBe(true);
+    const parsed = JSON.parse(await fs.readFile(mcpPath, 'utf8')) as {
+      mcpServers: { kmind: { args: string[] } };
+    };
+    expect(parsed.mcpServers.kmind.args).not.toContain('--vault');
+  });
+
+  it('given foreign kmind entry with no ledger record when install then keeps it', async () => {
+    await fs.mkdir(path.join(home, '.openclaw'), { recursive: true });
+    const mcpPath = path.join(home, '.openclaw', 'mcp.json');
+    await fs.writeFile(
+      mcpPath,
+      JSON.stringify(
+        {
+          mcpServers: {
+            kmind: { command: 'node', args: ['custom-cli.js', 'mcp-serve'] },
+          },
+        },
+        null,
+        2,
+      ) + '\n',
+      'utf8',
+    );
+    const result = await installPlatform('openclaw', {
+      homedir: home,
+      cliEntry: '/tmp/fake-kmind-cli.js',
+      skipSkills: true,
+      force: true,
+    });
+    expect(result.mcp?.skippedDuplicate).toBe(true);
+    expect(result.mcp?.wrote).toBe(false);
+    const parsed = JSON.parse(await fs.readFile(mcpPath, 'utf8')) as {
+      mcpServers: { kmind: { args: string[] } };
+    };
+    expect(parsed.mcpServers.kmind.args).toEqual([
+      'custom-cli.js',
+      'mcp-serve',
+    ]);
+  });
+
+  it('given global config pinning project vault when doctor then flags global_vault_mispin', async () => {
+    await fs.mkdir(path.join(home, '.openclaw'), { recursive: true });
+    const mcpPath = path.join(home, '.openclaw', 'mcp.json');
+    const opts = {
+      homedir: home,
+      cliEntry: '/tmp/fake-kmind-cli.js',
+      skipSkills: true,
+      force: true,
+    } as const;
+    await installPlatform('openclaw', opts);
+    await fs.writeFile(
+      mcpPath,
+      JSON.stringify(
+        {
+          mcpServers: {
+            kmind: {
+              command: 'node',
+              args: [
+                '/tmp/fake-kmind-cli.js',
+                '--vault',
+                '/some/repo/.kmind-knowledge',
+                'mcp-serve',
+              ],
+            },
+          },
+        },
+        null,
+        2,
+      ) + '\n',
+      'utf8',
+    );
+    const report = await doctorPlatform('openclaw', {
+      homedir: home,
+      skipVerifyCommand: true,
+    });
+    expect(
+      report.checks.some((c) => c.code === 'global_vault_mispin'),
+    ).toBe(true);
+    expect(report.ok).toBe(false);
+  });
+
   it('given foreign mcp key when uninstall then preserves others', async () => {
     const mcpPath = path.join(home, '.openclaw', 'mcp.json');
     await fs.mkdir(path.dirname(mcpPath), { recursive: true });
@@ -384,6 +499,40 @@ describe('platforms module', () => {
       expect(await fs.readFile(cfg, 'utf8')).toBe(raw);
     });
 
+    it('given stale pin in toml section when install again then rewrites unpinned', async () => {
+      const cfg = path.join(home, '.codex', 'config.toml');
+      await fs.mkdir(path.dirname(cfg), { recursive: true });
+      await installPlatform('codex', tomlOpts());
+      // Simulate the old installer pinning a project vault in the global toml.
+      await fs.writeFile(
+        cfg,
+        '# user comment\n\n[mcp_servers.other]\ncommand = "echo"\n\n[mcp_servers.kmind]\ncommand = "node"\nargs = ["/tmp/fake-kmind-cli.js", "--vault", "/some/repo/.kmind-knowledge", "mcp-serve"]\n',
+        'utf8',
+      );
+
+      // Doctor flags the stale global pin.
+      const report = await doctorPlatform('codex', {
+        homedir: home,
+        skipVerifyCommand: true,
+      });
+      expect(
+        report.checks.some((c) => c.code === 'global_vault_mispin'),
+      ).toBe(true);
+
+      const second = await installPlatform('codex', tomlOpts());
+      expect(second.mcp?.wrote).toBe(true);
+      const after = await fs.readFile(cfg, 'utf8');
+      expect(after).toContain('# user comment');
+      expect(after).toContain('[mcp_servers.other]');
+      expect(after).toContain('[mcp_servers.kmind]');
+      expect(after).not.toContain('--vault');
+
+      // Now idempotent again.
+      const third = await installPlatform('codex', tomlOpts());
+      expect(third.skippedDuplicate).toBe(true);
+      expect(await fs.readFile(cfg, 'utf8')).toBe(after);
+    });
+
     it('given installed kmind when uninstall then only kmind section removed', async () => {
       const cfg = path.join(home, '.codex', 'config.toml');
       await fs.mkdir(path.dirname(cfg), { recursive: true });
@@ -446,15 +595,29 @@ describe('platforms module', () => {
         expect(parsed.mcpServers.kmind).toBeDefined();
       }
 
-      await uninstallPlatform('trae', { homedir: home });
+      // Scope policy: global entry must NOT pin a vault (cwd resolution);
+      // project entry pins the repo's .kmind-knowledge.
       const g = JSON.parse(await fs.readFile(globalPath, 'utf8')) as {
-        mcpServers: Record<string, unknown>;
+        mcpServers: { kmind: { args: string[] } };
       };
-      expect(g.mcpServers.kmind).toBeUndefined();
+      expect(g.mcpServers.kmind.args).not.toContain('--vault');
       const pr = JSON.parse(await fs.readFile(projectPath, 'utf8')) as {
+        mcpServers: { kmind: { args: string[] } };
+      };
+      expect(pr.mcpServers.kmind.args).toContain('--vault');
+      expect(pr.mcpServers.kmind.args).toContain(
+        path.join(repo, '.kmind-knowledge'),
+      );
+
+      await uninstallPlatform('trae', { homedir: home });
+      const gAfter = JSON.parse(await fs.readFile(globalPath, 'utf8')) as {
         mcpServers: Record<string, unknown>;
       };
-      expect(pr.mcpServers.kmind).toBeUndefined();
+      expect(gAfter.mcpServers.kmind).toBeUndefined();
+      const prAfter = JSON.parse(await fs.readFile(projectPath, 'utf8')) as {
+        mcpServers: Record<string, unknown>;
+      };
+      expect(prAfter.mcpServers.kmind).toBeUndefined();
     });
 
     it('given claude-code without repoRoot when install then throws no target', async () => {

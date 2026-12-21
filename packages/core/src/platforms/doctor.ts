@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { PlatformDescriptor } from '@kmind/shared';
+import { PROJECT_VAULT_DIRNAME } from '../storage/resolve-vault.js';
 import { detectPlatform } from './detect.js';
 import { loadPluginLedger } from './ledger.js';
 import {
@@ -8,6 +9,7 @@ import {
   parseConfig,
   resolveInstallTargets,
   tomlHasSection,
+  tomlSectionText,
 } from './merge-config.js';
 import { expandUserPath, type HomedirOptions } from './paths.js';
 import { getPlatformDescriptor, loadPlatformRegistry } from './registry.js';
@@ -19,7 +21,8 @@ export type DoctorCode =
   | 'mcp_unreachable'
   | 'sessions_unreadable'
   | 'not_installed'
-  | 'config_missing_key';
+  | 'config_missing_key'
+  | 'global_vault_mispin';
 
 export interface DoctorCheck {
   code: DoctorCode;
@@ -126,15 +129,33 @@ async function doctorDescriptor(
           'Project-level descriptor with no repoRoot — run doctor from inside the repo or pass --project-path',
       });
     }
-    for (const mcpPath of targets) {
+    for (const target of targets) {
+      const mcpPath = target.path;
       try {
         const raw = await fs.readFile(mcpPath, 'utf8');
         let hasKmind = false;
+        let kmindEntry: unknown;
         if (descriptor.install.format === 'toml') {
-          hasKmind = tomlHasSection(
-            raw,
-            [...(descriptor.install.mcpKeyPath ?? []), 'kmind'].join('.'),
-          );
+          const sectionName = [
+            ...(descriptor.install.mcpKeyPath ?? []),
+            'kmind',
+          ].join('.');
+          hasKmind = tomlHasSection(raw, sectionName);
+          if (hasKmind) {
+            const pinned = pinnedVaultFromTomlSection(
+              tomlSectionText(raw, sectionName) ?? '',
+            );
+            if (target.scope === 'global' && pinned && isProjectVaultPath(pinned)) {
+              checks.push({
+                code: 'global_vault_mispin',
+                ok: false,
+                message:
+                  `Global MCP config ${mcpPath} pins project vault ` +
+                  `--vault ${pinned}; rerun \`kmind plugin install ${descriptor.id}\` ` +
+                  '(global entries must not pin a project vault)',
+              });
+            }
+          }
         } else {
           const parsed = parseConfig(raw, descriptor.install.format);
           let cur: unknown = parsed;
@@ -150,6 +171,18 @@ async function doctorDescriptor(
             typeof cur === 'object' &&
             !Array.isArray(cur) &&
             'kmind' in (cur as Record<string, unknown>);
+          if (hasKmind) kmindEntry = (cur as Record<string, unknown>).kmind;
+          const pinned = pinnedVaultFromEntry(kmindEntry);
+          if (target.scope === 'global' && pinned && isProjectVaultPath(pinned)) {
+            checks.push({
+              code: 'global_vault_mispin',
+              ok: false,
+              message:
+                `Global MCP config ${mcpPath} pins project vault ` +
+                `--vault ${pinned}; rerun \`kmind plugin install ${descriptor.id}\` ` +
+                '(global entries must not pin a project vault)',
+            });
+          }
         }
         if (installed && !hasKmind) {
           checks.push({
@@ -255,6 +288,27 @@ async function doctorDescriptor(
     checks,
     ok: checks.filter((c) => !c.ok).length === 0,
   };
+}
+
+/** Vault path from a stdio entry's `--vault` arg, or null when unpinned. */
+function pinnedVaultFromEntry(entry: unknown): string | null {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+  const args = (entry as Record<string, unknown>).args;
+  if (!Array.isArray(args)) return null;
+  const i = args.indexOf('--vault');
+  if (i < 0 || i + 1 >= args.length) return null;
+  return String(args[i + 1]);
+}
+
+/** True when the path points at a repo-local `.kmind-knowledge/` vault. */
+function isProjectVaultPath(p: string): boolean {
+  return p.split(/[/\\]/).includes(PROJECT_VAULT_DIRNAME);
+}
+
+/** Vault path from a rendered TOML `args = [..., "--vault", "<p>", ...]`. */
+function pinnedVaultFromTomlSection(sectionText: string): string | null {
+  const m = sectionText.match(/"--vault"\s*,\s*"([^"]+)"/);
+  return m ? m[1]! : null;
 }
 
 async function probeHealth(host: string, port: number): Promise<boolean> {

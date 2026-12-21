@@ -3,7 +3,6 @@ import {
   getPlatformDescriptor,
   installPlatform,
   loadPlatformRegistry,
-  projectVaultPath,
 } from '@kmind/core';
 import { KMindError } from '@kmind/shared';
 import type { AppContext } from '../context.js';
@@ -106,7 +105,6 @@ export async function cmdSetup(
     await installPlatform(id, {
       homedir: options.homedir,
       cliEntry: resolveCliEntry(),
-      vault: repoRoot ? projectVaultPath(repoRoot) : ctx.vault.root,
       skillsPackRoot,
       skipSkills: skillsPackRoot === undefined,
       // Setup installs by intent, not by detect — same as the old adapters path.

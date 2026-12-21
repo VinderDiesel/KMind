@@ -97,6 +97,29 @@ describe('cmdSetup', () => {
     expect(status.mcpPin.pinned).toBe(true);
   });
 
+  it('given separate agent home when setup then global mcp unpinned and project mcp pinned', async () => {
+    const agentHome = path.join(dir, 'agent-home');
+    const origWrite = process.stdout.write.bind(process.stdout);
+    process.stdout.write = (() => true) as typeof process.stdout.write;
+    try {
+      await cmdSetup(ctx, { cwd: dir, homedir: agentHome });
+    } finally {
+      process.stdout.write = origWrite;
+    }
+
+    const vaultPath = path.join(dir, PROJECT_VAULT_DIRNAME);
+    const globalParsed = JSON.parse(
+      readFileSync(path.join(agentHome, '.cursor', 'mcp.json'), 'utf8'),
+    ) as { mcpServers: { kmind: { args: string[] } } };
+    expect(globalParsed.mcpServers.kmind.args).not.toContain('--vault');
+
+    const projectParsed = JSON.parse(
+      readFileSync(path.join(dir, '.cursor', 'mcp.json'), 'utf8'),
+    ) as { mcpServers: { kmind: { args: string[] } } };
+    expect(projectParsed.mcpServers.kmind.args).toContain('--vault');
+    expect(projectParsed.mcpServers.kmind.args).toContain(vaultPath);
+  });
+
   it('given already setup when setup again then stays ready', async () => {
     const origWrite = process.stdout.write.bind(process.stdout);
     process.stdout.write = (() => true) as typeof process.stdout.write;

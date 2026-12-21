@@ -22,27 +22,47 @@ export interface MergeMcpOptions extends HomedirOptions {
   repoRoot?: string;
   /** Explicit target (loop caller resolves via `resolveInstallTargets`). */
   targetPath?: string;
+  /**
+   * True when the ledger records this key as kmind-written at this target:
+   * a differing existing entry is rewritten instead of skipped (self-heal).
+   * Foreign (user/bundle) registrations are still never clobbered.
+   */
+  overwriteManaged?: boolean;
+}
+
+/** One MCP config file to write, with its scope. */
+export interface InstallTarget {
+  path: string;
+  /** `global` = machine-wide agent config; `project` = repo-local config. */
+  scope: 'global' | 'project';
 }
 
 /**
  * Resolve all MCP config targets for a descriptor: global home path first,
  * then repo-relative project path (only when `repoRoot` is provided).
  * Project-only descriptors (e.g. claude-code `.mcp.json`) yield [] without repoRoot.
+ * When both scopes resolve to the same file, the project scope wins (the file
+ * lives inside the repo and must pin the project vault).
  */
 export function resolveInstallTargets(
   descriptor: PlatformDescriptor,
   options: HomedirOptions & { repoRoot?: string } = {},
-): string[] {
-  const out: string[] = [];
+): InstallTarget[] {
+  const out: InstallTarget[] = [];
   if (descriptor.install.mcpConfigPath) {
-    out.push(expandUserPath(descriptor.install.mcpConfigPath, options));
+    out.push({
+      path: expandUserPath(descriptor.install.mcpConfigPath, options),
+      scope: 'global',
+    });
   }
   if (descriptor.install.projectMcpConfigPath && options.repoRoot) {
     const p = path.join(
       path.resolve(options.repoRoot),
       descriptor.install.projectMcpConfigPath,
     );
-    if (!out.includes(p)) out.push(p);
+    const existing = out.find((t) => t.path === p);
+    if (existing) existing.scope = 'project';
+    else out.push({ path: p, scope: 'project' });
   }
   return out;
 }
@@ -78,7 +98,7 @@ export async function mergePlatformMcpConfig(
     options.targetPath ??
     (descriptor.install.mcpConfigPath
       ? expandUserPath(descriptor.install.mcpConfigPath, options)
-      : resolveInstallTargets(descriptor, options)[0]);
+      : resolveInstallTargets(descriptor, options)[0]?.path);
   if (!targetPath) {
     throw new KMindError(`No MCP config target for platform ${descriptor.id}`, {
       category: 'CONFIG_ERROR',
@@ -131,16 +151,19 @@ export async function mergePlatformMcpConfig(
         content: existing,
       };
     }
-    // Same key exists with different value — still treat as duplicate skip
-    // to avoid clobbering a user/bundle registration (plan: 不重复注册).
-    return {
-      targetPath,
-      bakPath: hadFile ? bakPath : null,
-      skippedDuplicate: true,
-      wrote: false,
-      keysWritten: keyPath,
-      content: existing,
-    };
+    // Differing value: only rewrite when the ledger proves kmind wrote this
+    // key (self-heal stale pins). A user/bundle registration is still never
+    // clobbered (plan: 不重复注册).
+    if (!options.overwriteManaged) {
+      return {
+        targetPath,
+        bakPath: hadFile ? bakPath : null,
+        skippedDuplicate: true,
+        wrote: false,
+        keysWritten: keyPath,
+        content: existing,
+      };
+    }
   }
 
   const next = setAtPath(existing, keyPath, options.serverEntry);
@@ -244,6 +267,11 @@ export interface MergeCordisOptions extends HomedirOptions {
   pluginName: string;
   serverConfig: CordisServerConfig;
   dryRun?: boolean;
+  /**
+   * True when the ledger records this entry id as kmind-written: a differing
+   * existing entry is replaced in place instead of skipped (self-heal).
+   */
+  overwriteManaged?: boolean;
 }
 
 export interface MergeCordisResult {
@@ -291,20 +319,58 @@ export async function mergeCordisPatchConfig(
 
   const { doc, hadFile } = await readCordisPatchDoc(targetPath);
   const seq = doc.contents as YAML.YAMLSeq;
-  const existing = seq.items.find(
+  const existingIdx = seq.items.findIndex(
     (item) => YAML.isMap(item) && String(item.get('id') ?? '') === options.entryId,
   );
-  if (existing) {
+  if (existingIdx >= 0) {
+    const existing = seq.items[existingIdx];
     const same = deepEqual(
       YAML.isMap(existing) ? existing.toJSON() : existing,
       entry,
     );
+    // Differing entry: replace in place only when kmind owns it (ledger),
+    // otherwise never clobber a user/bundle registration.
+    if (same || !options.overwriteManaged) {
+      return {
+        targetPath,
+        bakPath: hadFile ? bakPath : null,
+        skippedDuplicate: true,
+        identical: same,
+        wrote: false,
+        keysWritten,
+        entryId: options.entryId,
+      };
+    }
+    if (options.dryRun) {
+      return {
+        targetPath,
+        bakPath: null,
+        skippedDuplicate: false,
+        wrote: false,
+        keysWritten,
+        entryId: options.entryId,
+      };
+    }
+    if (hadFile) {
+      try {
+        await fs.copyFile(targetPath, bakPath);
+      } catch (err) {
+        throw new KMindError(`Failed to backup Cordis patch: ${bakPath}`, {
+          category: 'CONFIG_ERROR',
+          severity: 'high',
+          retryable: true,
+          suggestion: 'Ensure the directory is writable',
+          cause: err,
+        });
+      }
+    }
+    seq.items[existingIdx] = doc.createNode(entry);
+    await fs.writeFile(targetPath, String(doc), 'utf8');
     return {
       targetPath,
-      bakPath: hadFile ? bakPath : null,
-      skippedDuplicate: true,
-      identical: same,
-      wrote: false,
+      bakPath,
+      skippedDuplicate: false,
+      wrote: true,
       keysWritten,
       entryId: options.entryId,
     };
@@ -553,6 +619,122 @@ export function tomlHasSection(raw: string, sectionName: string): boolean {
   return re.test(raw);
 }
 
+/** Body lines of `[sectionName]` (up to the next table header), or null. */
+export function tomlSectionText(raw: string, sectionName: string): string | null {
+  const lines = raw.split('\n');
+  const headerRe = new RegExp(`^\\[${escapeRe(sectionName)}\\]\\s*$`);
+  const start = lines.findIndex((l) => headerRe.test(l));
+  if (start === -1) return null;
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^\[/.test(lines[i]!)) {
+      end = i;
+      break;
+    }
+  }
+  return lines.slice(start + 1, end).join('\n');
+}
+
+/** Split a comma list at top level (quotes/brackets respected). */
+function splitTopLevel(text: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let inStr = false;
+  let cur = '';
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (inStr) {
+      cur += ch;
+      if (ch === '"' && text[i - 1] !== '\\') inStr = false;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+      cur += ch;
+    } else if (ch === '[' || ch === '{') {
+      depth += 1;
+      cur += ch;
+    } else if (ch === ']' || ch === '}') {
+      depth -= 1;
+      cur += ch;
+    } else if (ch === ',' && depth === 0) {
+      out.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim().length > 0) out.push(cur.trim());
+  return out;
+}
+
+/** Parse a simple TOML value (string / number / bool / array). */
+function parseTomlValue(text: string): unknown {
+  const t = text.trim().replace(/,\s*$/, '');
+  if (t.startsWith('[')) {
+    const inner = t.slice(1, t.lastIndexOf(']')).trim();
+    return inner.length === 0 ? [] : splitTopLevel(inner).map(parseTomlValue);
+  }
+  if (t.startsWith('"')) {
+    try {
+      return JSON.parse(t);
+    } catch {
+      return t.slice(1, -1);
+    }
+  }
+  if (t === 'true') return true;
+  if (t === 'false') return false;
+  const n = Number(t);
+  return t.length > 0 && Number.isFinite(n) ? n : t;
+}
+
+/**
+ * True when the section body already declares every entry key with the same
+ * value (formatting-insensitive comparison of command/args/url).
+ */
+export function tomlSectionMatchesEntry(
+  sectionText: string,
+  entry: Record<string, unknown>,
+): boolean {
+  for (const [key, want] of Object.entries(entry)) {
+    if (want === undefined) continue;
+    const m = sectionText.match(
+      new RegExp(`^${escapeRe(key)}\\s*=\\s*(.+)$`, 'm'),
+    );
+    if (!m) return false;
+    const got = parseTomlValue(m[1]!);
+    if (JSON.stringify(got) !== JSON.stringify(want)) return false;
+  }
+  return true;
+}
+
+/** Replace the `[sectionName]` block (header + body) with `replacement`. */
+export function replaceTomlSection(
+  raw: string,
+  sectionName: string,
+  replacement: string,
+): string {
+  const lines = raw.split('\n');
+  const headerRe = new RegExp(`^\\[${escapeRe(sectionName)}\\]\\s*$`);
+  const start = lines.findIndex((l) => headerRe.test(l));
+  if (start === -1) return raw;
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^\[/.test(lines[i]!)) {
+      end = i;
+      break;
+    }
+  }
+  while (end > start + 1 && lines[end - 1]!.trim() === '') end -= 1;
+  const kept = [...lines.slice(0, start), ...lines.slice(end)];
+  const head = kept.slice(0, start).join('\n').replace(/\s*$/, '');
+  const tail = kept.slice(start).join('\n').replace(/^\s*\n/, '');
+  const body = `${replacement.replace(/\n$/, '')}\n`;
+  if (head.length === 0) return tail.length === 0 ? body : `${body}\n${tail}`;
+  if (tail.length === 0) return `${head}\n\n${body}`;
+  return `${head}\n\n${body}\n${tail}`;
+}
+
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -618,11 +800,54 @@ async function mergeTomlMcpSection(
   }
 
   if (tomlHasSection(raw, sectionName)) {
+    const sectionText = tomlSectionText(raw, sectionName) ?? '';
+    // Managed + stale (e.g. an old `--vault` pin): rewrite the section.
+    // Anything else keeps the 不重复注册 rule — never touch existing sections.
+    const stale =
+      options.overwriteManaged === true &&
+      !tomlSectionMatchesEntry(sectionText, options.serverEntry);
+    if (!stale) {
+      return {
+        targetPath,
+        bakPath: hadFile ? bakPath : null,
+        skippedDuplicate: true,
+        wrote: false,
+        keysWritten: keyPath,
+        content: {},
+      };
+    }
+    if (options.dryRun) {
+      return {
+        targetPath,
+        bakPath: null,
+        skippedDuplicate: false,
+        wrote: false,
+        keysWritten: keyPath,
+        content: {},
+      };
+    }
+    try {
+      await fs.copyFile(targetPath, bakPath);
+    } catch (err) {
+      throw new KMindError(`Failed to backup MCP config: ${bakPath}`, {
+        category: 'CONFIG_ERROR',
+        severity: 'high',
+        retryable: true,
+        suggestion: 'Ensure the directory is writable',
+        cause: err,
+      });
+    }
+    const next = replaceTomlSection(
+      raw,
+      sectionName,
+      renderTomlSection(sectionName, options.serverEntry as Record<string, unknown>),
+    );
+    await fs.writeFile(targetPath, next, 'utf8');
     return {
       targetPath,
-      bakPath: hadFile ? bakPath : null,
-      skippedDuplicate: true,
-      wrote: false,
+      bakPath,
+      skippedDuplicate: false,
+      wrote: true,
       keysWritten: keyPath,
       content: {},
     };
