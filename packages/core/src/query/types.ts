@@ -40,7 +40,9 @@ export type VaultScopeLabel = 'project' | 'personal';
 export interface SearchResult {
   asset: KnowledgeAsset;
   score: number;
-  matchedBy: Array<'fulltext' | 'semantic' | 'graph' | 'structured' | 'id'>;
+  matchedBy: Array<
+    'fulltext' | 'semantic' | 'graph' | 'structured' | 'id' | 'entity' | 'anchor'
+  >;
   highlights?: string[];
   /** True when an exact id lookup is outside the current or as-of view. */
   stale?: boolean;

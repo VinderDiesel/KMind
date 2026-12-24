@@ -26,13 +26,64 @@ CREATE INDEX IF NOT EXISTS idx_ka_project ON knowledge_assets(project);
 CREATE INDEX IF NOT EXISTS idx_ka_status ON knowledge_assets(status);
 CREATE INDEX IF NOT EXISTS idx_ka_timestamp ON knowledge_assets(timestamp DESC);
 
+-- Columns hold pre-segmented token streams (CJK words + bigrams + unigrams);
+-- ranked with bm25(knowledge_fts, 0, title, scenario, body, tags).
 CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5(
   id UNINDEXED,
   title,
+  scenario,
   body,
   tags,
   tokenize='porter unicode61'
 );
+
+CREATE TABLE IF NOT EXISTS index_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+-- `## ` sections of each card (section-level recall + excerpts).
+CREATE TABLE IF NOT EXISTS knowledge_chunks (
+  id TEXT PRIMARY KEY,
+  asset_id TEXT NOT NULL,
+  idx INTEGER NOT NULL,
+  heading TEXT NOT NULL DEFAULT '',
+  text TEXT NOT NULL,
+  FOREIGN KEY (asset_id) REFERENCES knowledge_assets(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_chunk_asset ON knowledge_chunks(asset_id);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_chunk_fts USING fts5(
+  chunk_id UNINDEXED,
+  asset_id UNINDEXED,
+  heading,
+  text,
+  tokenize='porter unicode61'
+);
+
+CREATE TABLE IF NOT EXISTS chunk_vectors (
+  chunk_id TEXT PRIMARY KEY,
+  asset_id TEXT NOT NULL,
+  model TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  embedding BLOB NOT NULL,
+  dimension INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_chunkvec_asset ON chunk_vectors(asset_id);
+
+-- Reverse index: code file / symbol → cards citing it (ADR-003: KMind-owned).
+CREATE TABLE IF NOT EXISTS anchor_index (
+  asset_id TEXT NOT NULL,
+  file TEXT NOT NULL,
+  symbol TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (asset_id, file, symbol),
+  FOREIGN KEY (asset_id) REFERENCES knowledge_assets(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_anchor_file ON anchor_index(file);
+CREATE INDEX IF NOT EXISTS idx_anchor_symbol ON anchor_index(symbol);
 
 CREATE TABLE IF NOT EXISTS relations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -74,7 +125,9 @@ CREATE TABLE IF NOT EXISTS knowledge_entities (
 CREATE TABLE IF NOT EXISTS knowledge_vectors (
   id TEXT PRIMARY KEY,
   embedding BLOB NOT NULL,
-  dimension INTEGER NOT NULL DEFAULT 384
+  dimension INTEGER NOT NULL DEFAULT 384,
+  model TEXT NOT NULL DEFAULT '',
+  content_hash TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS raw_hashes (

@@ -11,6 +11,7 @@ import {
   loadBootstrapProgress,
   markBootstrapProgressTask,
   resolveLlmConfig,
+  resolveVaultEmbedder,
   runKnowledgeBuild,
   summarizeDelegateGroups,
   type KnowledgeBuildProgressEvent,
@@ -373,7 +374,9 @@ export async function cmdBootstrapRun(
   // 2) Rebuild the index so plan dedupe sees the latest markdown assets.
   let assetCount: number | null = null;
   if (options.reindex !== false) {
-    await ctx.store.rebuildFromMarkdown(ctx.vault.knowledgeDir);
+    await ctx.store.rebuildFromMarkdown(ctx.vault.knowledgeDir, {
+      embedder: await resolveVaultEmbedder(ctx.vault),
+    });
     assetCount = await ctx.store.countAssets();
   }
 

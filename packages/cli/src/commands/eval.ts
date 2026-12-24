@@ -8,9 +8,46 @@ import {
   type EvalReport,
   type EvalSuite,
 } from '@kmind/shared';
-import { runEvalSuite } from '@kmind/core';
+import { runContentEval, runEvalSuite } from '@kmind/core';
 import type { AppContext } from '../context.js';
 import { fail, success } from '../exit.js';
+
+/**
+ * Score FEATURE_TREE acceptance questions and content contracts.
+ */
+export async function cmdEvalContent(
+  ctx: AppContext,
+  options: { project: string },
+): Promise<void> {
+  const project = options.project.trim();
+  if (!project || project === 'global') {
+    fail(
+      new KMindError('eval content: 必须传明确 --project', {
+        category: 'CONFIG_ERROR',
+        severity: 'medium',
+        retryable: true,
+        suggestion: 'kmind eval content --project kmind',
+      }),
+      ctx.json,
+    );
+  }
+  const report = await runContentEval({
+    store: ctx.store,
+    vaultRoot: ctx.vault.root,
+    project,
+  });
+  if (ctx.json) {
+    success(report, true);
+  } else {
+    process.stdout.write(
+      `content eval project=${report.project} answerRate=${report.answerRate} contractPassRate=${report.contractPassRate} caseClosedRate=${report.caseClosedRate} pass=${report.pass}\n`,
+    );
+    for (const f of report.failures) process.stdout.write(`- ${f}\n`);
+  }
+  if (!report.pass) {
+    process.exitCode = ExitCode.GENERAL;
+  }
+}
 
 /**
  * Run a task-level eval suite (time-split views + ablation layers).
@@ -108,7 +145,7 @@ export async function cmdEvalRun(
   }
 
   process.stdout.write(
-    'view | ablation | cases | focusHit | altHit | anchorHit | empty | guided | stale | leak | avgChars | avgMs\n',
+    'view | ablation | cases | focusHit | altHit | anchorHit | empty | guided | stale | leak | avgChars | avgMs | recall@5 | mrr | ndcg@5 | facet | p95Ms\n',
   );
   for (const s of report.summaries) {
     process.stdout.write(
@@ -125,6 +162,11 @@ export async function cmdEvalRun(
         String(s.futureLeakCount),
         String(s.avgPackChars),
         String(s.avgLatencyMs),
+        pct(s.recallAt5),
+        pct(s.mrr),
+        pct(s.ndcgAt5),
+        pct(s.facetCoverage),
+        String(s.p95LatencyMs),
       ].join(' | ') + '\n',
     );
   }
@@ -178,6 +220,13 @@ function evaluateGate(
     failures.push(
       `emptyWithGuidanceRate ${s.emptyWithGuidanceRate} < ${thresholds.emptyWithGuidanceRate}`,
     );
+  }
+  const floors = ['recallAt5', 'mrr', 'ndcgAt5', 'facetCoverage'] as const;
+  for (const key of floors) {
+    const min = thresholds[key];
+    if (min !== undefined && s[key] < min) {
+      failures.push(`${key} ${s[key]} < ${min}`);
+    }
   }
   return { pass: failures.length === 0, failures };
 }

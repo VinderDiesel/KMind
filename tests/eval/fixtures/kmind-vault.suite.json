@@ -1,0 +1,952 @@
+{
+  "version": "1",
+  "name": "kmind-vault",
+  "description": "Real-vault recall gate: paraphrased scenario/symptom queries over .kmind-knowledge/knowledge (not title copies). Ranking metrics over focus+alternatives+facets.",
+  "thresholds": {
+    "focusHitRate": 0.7,
+    "recallAt5": 0.9,
+    "mrr": 0.85,
+    "ndcgAt5": 0.85
+  },
+  "cases": [
+    {
+      "id": "bootstrap-plan-1",
+      "query": "知识盘点 生成深挖任务",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-11-18-001-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "bootstrap-plan-2",
+      "query": "按目录分组挖掘知识 DigGroup",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-11-18-001-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "compile-1",
+      "query": "capture 时质量不合格被拒绝",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-11-18-002-ce5a"
+      ],
+      "relevantIds": [
+        "k-2026-11-18-004-ce5a"
+      ],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "compile-2",
+      "query": "原始会话编译成知识卡的流程",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-11-18-002-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "health-1",
+      "query": "知识库健康检查 诊断规则",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-11-18-003-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "health-2",
+      "query": "运维诊断 规则串",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-11-18-003-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "cli-capture-1",
+      "query": "命令行怎么沉淀一张知识卡",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-11-18-004-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "cli-capture-2",
+      "query": "查看 coverage 是否完整的命令",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-11-18-004-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "overview-1",
+      "query": "核心包有哪些模块",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-11-18-005-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "bootstrap-run-1",
+      "query": "一条命令初始化项目知识库 可重复执行",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-11-19-001-ce5a"
+      ],
+      "relevantIds": [
+        "k-2026-12-11-003-ce5a"
+      ],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "bootstrap-run-2",
+      "query": "重复执行 bootstrap 不产生重复卡 幂等",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-11-19-001-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "codegraph-dup-1",
+      "query": "同名函数导致锚点被误判失效",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-11-19-002-ce5a"
+      ],
+      "relevantIds": [
+        "k-2026-11-19-003-ce5a"
+      ],
+      "expectedFacets": [
+        "pitfall"
+      ],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "codegraph-dup-2",
+      "query": "coverage 报 broken_anchor 但符号其实存在",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-11-19-002-ce5a",
+        "k-2026-11-19-003-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [
+        "pitfall"
+      ],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "anchor-meta-1",
+      "query": "正文锚点和 metadata 锚点冲突",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-11-19-003-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "llm-e2e-1",
+      "query": "配置大模型后端到端生成知识",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-11-19-004-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "llm-e2e-2",
+      "query": "bootstrap run --write 需要 LLM 配置",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-11-19-004-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "gateway-1",
+      "query": "接入自建大模型网关 兼容 OpenAI 接口",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-11-19-005-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "gateway-2",
+      "query": "私有部署模型 baseUrl apiKey 怎么配",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-11-19-005-ce5a"
+      ],
+      "relevantIds": [
+        "k-2026-11-19-006-ce5a"
+      ],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "llm-wizard-1",
+      "query": "交互式选择模型提供商",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-11-19-006-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "fresh-1",
+      "query": "过期知识卡不应出现在检索结果里",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-02-001-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "fresh-2",
+      "query": "查看历史某个时间点的知识视图 asOf",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-02-001-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "judge-train-1",
+      "query": "训练时效判定模型 达标才写入权重",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-02-002-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "diff-tree-1",
+      "query": "首个提交的文件变更取不到",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-09-001-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [
+        "pitfall"
+      ],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "diff-tree-2",
+      "query": "git diff-tree 根提交输出为空",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-09-001-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "mine-1",
+      "query": "从个人 git 历史挖掘经验",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-09-002-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "mine-2",
+      "query": "最近三十天提交自动提炼经验",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-09-002-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "review-1",
+      "query": "自动生成的经验卡什么时候能进入检索",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-11-001-ce5a"
+      ],
+      "relevantIds": [
+        "k-2026-12-11-004-ce5a"
+      ],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "review-2",
+      "query": "自动升级知识前需要审核策略 review",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-11-001-ce5a"
+      ],
+      "relevantIds": [
+        "k-2026-12-11-004-ce5a"
+      ],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "nine-1",
+      "query": "需求评估时应该召回哪些类型的知识",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-11-002-ce5a"
+      ],
+      "relevantIds": [
+        "k-2026-12-16-001-ce5a"
+      ],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "nine-2",
+      "query": "只搜架构卡不够 要组合踩坑和流程",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-11-002-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "wizard-1",
+      "query": "首次初始化团队知识库的交互向导",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-11-003-ce5a"
+      ],
+      "relevantIds": [
+        "k-2026-11-19-001-ce5a"
+      ],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "bootstrap-review-1",
+      "query": "bootstrap 写出的草稿卡默认搜不到",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-11-004-ce5a"
+      ],
+      "relevantIds": [
+        "k-2026-12-11-001-ce5a"
+      ],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "concept-1",
+      "query": "概念卡和本体内置类如何对应",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-15-001-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "concept-2",
+      "query": "applicability 软门禁",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-15-001-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "correction-1",
+      "query": "旧结论被推翻后哪些卡受影响",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-15-002-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "correction-2",
+      "query": "supersede 影响面诊断",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-15-002-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "detail-1",
+      "query": "pack 输出太长 只想要摘要",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-15-003-ce5a"
+      ],
+      "relevantIds": [
+        "k-2026-12-15-007-ce5a"
+      ],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "detail-2",
+      "query": "brief standard full 三档区别",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-15-003-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "applied-1",
+      "query": "召回结果是否被 Agent 采用的统计",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-15-004-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "applied-2",
+      "query": "appliedRate 怎么计算",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-15-004-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "crossvault-1",
+      "query": "项目库和个人库结果合并去重",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-15-005-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "crossvault-2",
+      "query": "双库召回预算分配比例",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-15-005-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "matrix-1",
+      "query": "多平台插件安装的端到端测试",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-15-006-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "matrix-2",
+      "query": "测试时隔离 HOME 目录避免污染",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-15-006-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "budget-1",
+      "query": "pack 超出字符预算如何裁剪",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-15-007-ce5a"
+      ],
+      "relevantIds": [
+        "k-2026-12-15-003-ce5a"
+      ],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "attribution-1",
+      "query": "评测失败原因分类分诊",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-15-008-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "incident-1",
+      "query": "事件和经验的关系建模",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-15-009-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "eval-1",
+      "query": "评估时防止未来知识泄漏",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-15-010-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "eval-2",
+      "query": "消融实验 去掉锚点层",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-15-010-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "protocol-1",
+      "query": "Agent 什么时候必须先查知识库",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-16-001-ce5a"
+      ],
+      "relevantIds": [
+        "k-2026-12-11-002-ce5a"
+      ],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "protocol-2",
+      "query": "MCP 工具不可用时的兜底方式",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-16-001-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "protocol-3",
+      "query": "同一会话重复召回去重",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-16-001-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "trace-1",
+      "query": "分析 Agent 执行轨迹里的召回效果",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-16-002-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "registry-1",
+      "query": "adapters list 数量和插件数量不一致",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-16-003-ce5a"
+      ],
+      "relevantIds": [
+        "k-2026-12-16-004-ce5a"
+      ],
+      "expectedFacets": [
+        "pitfall"
+      ],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "registry-2",
+      "query": "新增一个 IDE 平台接入该怎么做",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-16-004-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "descriptor-1",
+      "query": "descriptor yaml 平台接入",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-16-004-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "mcp-global-1",
+      "query": "全局 MCP 配置写死了某个项目的 vault",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-21-002-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [
+        "pitfall"
+      ],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "mcp-global-2",
+      "query": "多项目共用配置文件 绑定当前工作区",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "kmind",
+      "expectedFocusIds": [
+        "k-2026-12-21-002-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "metric-1",
+      "query": "指标图节点复制新建",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "meta-brain",
+      "expectedFocusIds": [
+        "k-2026-12-17-001-ce5a",
+        "k-2026-12-21-001-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    },
+    {
+      "id": "metric-2",
+      "query": "已发布节点业务名锁定无法改名",
+      "asOf": "2027-01-01T00:00:00.000Z",
+      "project": "meta-brain",
+      "expectedFocusIds": [
+        "k-2026-12-17-001-ce5a",
+        "k-2026-12-21-001-ce5a"
+      ],
+      "relevantIds": [],
+      "expectedFacets": [],
+      "expectedAnchors": [],
+      "tags": [
+        "real-vault"
+      ]
+    }
+  ]
+}

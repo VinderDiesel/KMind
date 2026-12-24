@@ -17,18 +17,32 @@ import { runKnowledgeBuild, type KnowledgeBuildDeps } from './pipeline.js';
 const ANCHOR_FILE = 'src/index.ts';
 
 function detailContent(topic: string): string {
+  const unique =
+    topic.includes('错误')
+      ? [
+          '失败时先区分超时、连接拒绝与业务错误码，再决定是否重试。',
+          '重试次数固定为 2，退避间隔按 200ms、800ms，避免把下游打满。',
+          '映射表只收录本模块已知错误，未知错误原样上抛并保留 cause。',
+          '验收：人为断开 provider 后，报告里能看到 retryable=true 与最后一次错误。',
+        ]
+      : [
+          '扫描 `src/index.ts` 的导出，把 `createDemo` 与 `demoService` 记为入口证据。',
+          '证据按文件路径排序，缺文件时跳过该任务而不是写空结论。',
+          '收集结果写入任务报告的 evidence 字段，供后续 prompt 引用。',
+          '验收：对 demo 仓库跑一轮 dig，报告里同时出现两个导出符号。',
+        ];
   return [
     '## 实现方式',
     '',
-    `入口在 \`${ANCHOR_FILE}\` 的 \`createDemo\`：先收集证据文件，再按 rank 排序，`,
-    `随后调用 ${topic} 对应的处理函数并写入统一错误映射。`,
-    '1. 读取 `src/index.ts` 并提取导出符号；',
-    '2. 组装请求体后调用 provider 客户端；',
-    '3. 失败时统一抛出 KMindError 并带上重试标记。',
+    `入口在 \`${ANCHOR_FILE}\` 的 \`createDemo\`，本卡主题是「${topic}」。`,
+    ...unique,
+    '1. 读取仓库内与该主题直接相关的源码；',
+    '2. 只记录能从代码核对的步骤；',
+    '3. 失败时把原因写入任务报告，不静默跳过。',
     '',
     '## 注意事项',
     '',
-    '- 超时与网络失败必须区分：超时用 AbortSignal.timeout，连接失败标记可重试。',
+    `- 「${topic}」不要和相邻模块的实现写进同一张卡。`,
     '- 证据为空时应跳过该任务，而不是生成空泛结论。',
     '',
     '## 红线规避',
@@ -40,12 +54,11 @@ function detailContent(topic: string): string {
     '',
     `- \`${ANCHOR_FILE}\` · createDemo`,
     '',
-    '补充说明：以上步骤在每次任务执行时按顺序发生，任何一步失败都会记录原因并中止当前卡片，',
-    '不会影响其它任务的执行；同时所有输出都带 project 字段，避免跨项目污染。',
-    '',
-    '数据流方向固定为：扫描证据 → 组装 prompt → 调用模型 → 解析 JSON → 质量闸门 → 写入知识库。',
-    '每一步只依赖上一步的产物，任何一步返回空结果时都会把原因写入任务报告，',
-    '便于后续用 report.stats 与 cards[].reasons 定位问题，而不是静默失败。',
+    `补充：${topic} 的步骤按上面顺序执行，任一步失败都中止当前卡片。`,
+    '输出必须带 project 字段，避免跨项目污染。',
+    `复盘时用本卡核对「${topic}」是否仍与 \`createDemo\` 的当前实现一致；`,
+    '若符号改名，先更新代码锚点再重新 capture，不要另写一张只改标题的同文卡。',
+    '质量闸会检查正文长度、锚点和红线；缺一项就跳过该卡并在报告里留下 reasons。',
   ].join('\n');
 }
 

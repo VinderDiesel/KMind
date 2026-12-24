@@ -9,6 +9,7 @@ import type {
   CoverageMetrics,
   CoverageReport,
 } from './coverage.js';
+import type { ContentInventory } from './content-inventory.js';
 
 export interface QualityDimensionSlice {
   /** 0–100 deterministic score for Agents / humans. */
@@ -26,17 +27,22 @@ export interface KnowledgeQualityReport {
   diversity: QualityDimensionSlice & {
     histogram: Record<string, number>;
   };
+  /** Can real questions be answered, and is the case chain closed. */
+  answerability: QualityDimensionSlice;
+  /** Can a recalled card be applied: scenario, boundary, verification. */
+  usefulness: QualityDimensionSlice;
 }
 
 const DIVERSITY_FOCUS_CAP = 5;
 
 /**
- * Build three-dimension knowledge quality scores from a coverage report + assets.
- * Does not change `complete` — scores are advisory except via coverage issues already raised.
+ * Build knowledge quality scores from a coverage report, assets, and optional inventory.
+ * answerability and usefulness are advisory; complete is decided by coverage issues.
  */
 export function buildKnowledgeQualityReport(
   report: CoverageReport,
   assets: KnowledgeAsset[],
+  inventory?: ContentInventory,
 ): KnowledgeQualityReport {
   const project = report.project;
   const scoped = assets.filter(
@@ -138,6 +144,20 @@ export function buildKnowledgeQualityReport(
       score: diversityScore,
       issues: diversityIssues.map(briefIssue),
       histogram: report.metrics.typeHistogram,
+    },
+    answerability: {
+      score: inventory?.answerability.score ?? 100,
+      issues: (inventory?.answerability.issues ?? []).slice(0, 20).map((g) => ({
+        code: g.kind,
+        message: g.message,
+      })),
+    },
+    usefulness: {
+      score: inventory?.usefulness.score ?? 100,
+      issues: (inventory?.usefulness.issues ?? []).slice(0, 20).map((g) => ({
+        code: g.kind,
+        message: g.message,
+      })),
     },
   };
 }

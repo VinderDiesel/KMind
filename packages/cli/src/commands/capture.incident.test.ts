@@ -17,6 +17,15 @@ import {
 } from './capture.js';
 
 const QUALITY_BODY = `
+## 适用场景
+事件复盘后要把可复用教训挂到 incident 卡时。
+
+## 适用边界
+只覆盖 derives_from 挂图；事件时间线本身仍写在 incident 卡。
+
+## 验证方式
+运行 CLI incident 测试，确认经验卡 links 含 derives_from。
+
 ## 实现方式
 1. 在 \`packages/cli/src/commands/capture.ts\` 的 \`cmdCapture\` 增加 incident 挂图参数。
 2. 调用 \`parseIncidentOption\` 校验 k-YYYY-MM-DD-NNN 并合并为 derives_from links。
@@ -91,7 +100,16 @@ describe('cmdCapture incident derives_from links', () => {
     const incident = assets.find((a) => a.type === 'incident');
     expect(incident).toBeTruthy();
 
-    const out = await capture(QUALITY_BODY, {
+    const out = await capture(`${QUALITY_BODY}
+## 现象
+预算裁剪后 pack 字符数膨胀。
+
+## 根因
+经验卡与事件卡共用同一正文，召回无法区分教训。
+
+## 正确做法
+经验卡单独写现象、根因与正确做法，并用 derives_from 挂事件。
+`, {
       project: 'demo',
       type: 'pitfall',
       title: '预算裁剪经验卡',

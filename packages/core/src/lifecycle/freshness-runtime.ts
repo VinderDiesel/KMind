@@ -3,7 +3,32 @@ import {
   resolveFreshnessModelDir,
   type FreshnessJudge,
 } from '@kmind/freshness-judge';
+import { statSync } from 'node:fs';
+import path from 'node:path';
 import type { Vault } from '../storage/vault.js';
+
+const judgeCache = new Map<string, { mtimeMs: number; judge: FreshnessJudge | null }>();
+const modelDirCache = new Map<string, string | null>();
+
+/** Load the judge once per weights-file mtime (hot query path). */
+function cachedJudge(dir: string): FreshnessJudge | null {
+  let mtimeMs = -1;
+  try {
+    mtimeMs = statSync(path.join(dir, 'weights.json')).mtimeMs;
+  } catch {
+    mtimeMs = -1;
+  }
+  const hit = judgeCache.get(dir);
+  if (hit && hit.mtimeMs === mtimeMs) return hit.judge;
+  const judge = mtimeMs < 0 ? null : loadFreshnessJudge(dir);
+  judgeCache.set(dir, { mtimeMs, judge });
+  return judge;
+}
+
+function cachedModelDir(cwd: string): string | null {
+  if (!modelDirCache.has(cwd)) modelDirCache.set(cwd, resolveFreshnessModelDir(cwd));
+  return modelDirCache.get(cwd) ?? null;
+}
 
 /** Resolved freshness settings for one vault. */
 export interface FreshnessRuntime {
@@ -35,8 +60,8 @@ export async function loadFreshnessRuntime(vault: Vault): Promise<FreshnessRunti
   } catch {
     // Defaults keep search available when config cannot be read.
   }
-  const dir = modelDir ?? resolveFreshnessModelDir(process.cwd()) ?? undefined;
-  const judge = dir ? loadFreshnessJudge(dir) : null;
+  const dir = modelDir ?? cachedModelDir(process.cwd()) ?? undefined;
+  const judge = dir ? cachedJudge(dir) : null;
   return {
     filterStale,
     supersedeScore,

@@ -26,6 +26,11 @@ import {
 import { fulltextSearch } from '../query/fulltext.js';
 import { appendFreshnessAudit } from '../observability/freshness-audit.js';
 import { loadFreshnessRuntime } from '../lifecycle/freshness-runtime.js';
+import {
+  collectWriteConflicts,
+  finalizeWriteValue,
+} from './write-value.js';
+import { loadFeatureTreeInventory } from '../query/content-inventory.js';
 
 export interface CaptureSuggestInput {
   content: string;
@@ -338,6 +343,35 @@ export async function buildCaptureSuggestions(
       });
     }
   }
+  const conflicts = await collectWriteConflicts(deps.store, peers, {
+    title,
+    body: content,
+    project,
+    links,
+  });
+  for (const reason of conflicts) {
+    suggestions.push({
+      id: nextId('quality'),
+      kind: 'duplicate',
+      message: reason,
+      confidence: 0.95,
+      apply: {},
+    });
+  }
+  const writeValue = finalizeWriteValue(quality, conflicts, content, type);
+  let featureGap: string | undefined;
+  if (deps.vault) {
+    const tree = await loadFeatureTreeInventory(deps.vault.root);
+    const hay = `${title}\n${content}`.toLowerCase();
+    const matched = tree.todos.filter((todo) =>
+      todo
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((token) => token.length >= 2)
+        .some((token) => hay.includes(token)),
+    );
+    featureGap = matched[0];
+  }
 
   const proposed = buildProposed(type, related, links, anchors, suggestions);
   const proposedDef = deps.assetTypes?.get(proposed.type);
@@ -353,7 +387,13 @@ export async function buildCaptureSuggestions(
   const hints = [
     '向人展示 suggestions；确认后把 apply 字段（尤其 type）合并进 kmind_capture（回灌即确认）',
     '禁止默认 architecture_design；按 proposedCapture.guidance/scaffold 写正文',
+    `写入价值分 ${writeValue.score}/100：场景、边界、可核对验证与去重共同决定是否值得入库`,
     ...quality.hints.slice(0, 3),
+    ...(featureGap
+      ? [
+          `对照 FEATURE_TREE 待办：「${featureGap}」，capture 后把该行标 done 并写上资产 id`,
+        ]
+      : []),
   ];
 
   return CaptureSuggestReportSchema.parse({

@@ -26,10 +26,13 @@ export async function graphQuery(
     return results;
   }
 
-  for (const rel of relations) {
-    if (rel.relationType !== parsed.match.relation) continue;
-    const a = await store.getAsset(rel.fromId);
-    const b = await store.getAsset(rel.toId);
+  const matching = relations.filter((rel) => rel.relationType === parsed.match.relation);
+  const byId = await store.getAssets([
+    ...new Set(matching.flatMap((r) => [r.fromId, r.toId])),
+  ]);
+  for (const rel of matching) {
+    const a = byId.get(rel.fromId);
+    const b = byId.get(rel.toId);
     if (!a || !b) continue;
     if (parsed.match.leftClass && a.ontologyClass !== parsed.match.leftClass) continue;
     if (parsed.match.rightClass && b.ontologyClass !== parsed.match.rightClass) continue;
@@ -56,15 +59,15 @@ export async function graphNeighborhoodSearch(
   seedIds: string[],
   depth = 1,
 ): Promise<SearchResult[]> {
-  const results: SearchResult[] = [];
+  const ids: string[] = [];
   for (const id of seedIds) {
-    const relatedIds = await store.getRelated(id, depth);
-    for (const rid of relatedIds) {
-      const asset = await store.getAsset(rid);
-      if (asset) {
-        results.push({ asset, score: 0.5, matchedBy: ['graph'] });
-      }
-    }
+    ids.push(...(await store.getRelated(id, depth)));
+  }
+  const assets = await store.getAssets([...new Set(ids)]);
+  const results: SearchResult[] = [];
+  for (const rid of ids) {
+    const asset = assets.get(rid);
+    if (asset) results.push({ asset, score: 0.5, matchedBy: ['graph'] });
   }
   return results;
 }

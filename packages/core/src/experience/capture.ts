@@ -21,6 +21,7 @@ import {
   type PipelineDeps,
 } from '../compiler/pipeline.js';
 import { assessCaptureQuality } from '../compiler/capture-quality.js';
+import { collectWriteConflicts } from '../compiler/write-value.js';
 import { sanitizeTitle } from '../compiler/title.js';
 import { ensureLanguageIndustry } from './taxonomy.js';
 import {
@@ -112,15 +113,24 @@ export async function capturePersonalExperience(
     strictTopic: vaultConfig.capture.strictTopic === true,
     personalPattern: isPatternTransferableType(input.type),
   });
-  if (!quality.ok) {
-    throw new KMindError(`quality_gate: ${quality.reasons.join('；')}`, {
-      category: 'CAPTURE_ERROR',
-      severity: 'medium',
-      retryable: true,
-      suggestion:
-        quality.hints[0] ??
-        '补齐实现/注意/红线与「## 适用场景」「## 适用边界」；必要时先建语言/行业 hub',
-    });
+  const conflicts = await collectWriteConflicts(deps.store, peers, {
+    title,
+    body: input.content,
+    project: PERSONAL_EXPERIENCE_PROJECT,
+    links: input.links,
+  });
+  if (!quality.ok || conflicts.length > 0) {
+    throw new KMindError(
+      `quality_gate: ${[...quality.reasons, ...conflicts].join('；')}`,
+      {
+        category: 'CAPTURE_ERROR',
+        severity: 'medium',
+        retryable: true,
+        suggestion:
+          quality.hints[0] ??
+          '补齐实现/注意/红线与「## 适用场景」「## 适用边界」「## 验证方式」；必要时先建语言/行业 hub',
+      },
+    );
   }
 
   const patternMeta = patternMetadataFromContent(input.content);

@@ -13,6 +13,15 @@ import {
 } from '../../packages/core/src/index.js';
 
 const QUALITY_BODY = `
+## 适用场景
+初始化 vault 后首次编译 manual raw 并检索时。
+
+## 适用边界
+只覆盖本地 init + compile + search；不覆盖远程同步。
+
+## 验证方式
+运行 \`pnpm test tests/e2e/init-and-compile.test.ts\`，确认 search 能命中刚编译的卡。
+
 ## 实现方式
 1. 在 \`packages/core/src/compiler/pipeline.ts\` 的 \`createPipeline\` / \`isSessionCompileAllowed\` 增加 session 双闸门。
 2. 调用方执行 \`pnpm kmind compile\` 时跳过 \`sessions/\` raw；hook 同样生效。

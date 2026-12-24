@@ -5,6 +5,13 @@ import {
   KnowledgeTypeIdSchema,
 } from './knowledge-asset.schema.js';
 
+/** A `## ` section of a card that matched the query (section-level recall). */
+export const PackMatchedSectionSchema = z.object({
+  heading: z.string(),
+  excerpt: z.string(),
+});
+export type PackMatchedSection = z.infer<typeof PackMatchedSectionSchema>;
+
 /** Compact asset projection for Agent context (not a full KnowledgeAsset dump). */
 export const PackAssetBriefSchema = z.object({
   id: z.string(),
@@ -21,6 +28,8 @@ export const PackAssetBriefSchema = z.object({
   applicability: ApplicabilitySchema.optional(),
   /** Deprecated / expired / superseded ids cited by this brief. */
   citesStale: z.array(z.string()).optional(),
+  /** Sections that matched the query, best first. */
+  matchedSections: z.array(PackMatchedSectionSchema).optional(),
   tags: z.array(z.string()).default([]),
   links: z
     .array(
@@ -45,6 +54,25 @@ export const PackSearchHitSchema = z.object({
   vault: z.enum(['project', 'personal']).optional(),
 });
 export type PackSearchHit = z.infer<typeof PackSearchHitSchema>;
+
+/** One facet item: a hit plus just enough content to act on without a 2nd call. */
+export const PackFacetItemSchema = PackSearchHitSchema.extend({
+  summary: z.string().optional(),
+  matchedSections: z.array(PackMatchedSectionSchema).optional(),
+  /** Why this card entered the pack beyond text match (entity/anchor/graph). */
+  reason: z.string().optional(),
+});
+export type PackFacetItem = z.infer<typeof PackFacetItemSchema>;
+
+/**
+ * Multi-facet recall: one bucket per knowledge type the scenario needs
+ * (pitfalls, decisions, procedures, …) so one pack covers the task.
+ */
+export const PackFacetSchema = z.object({
+  type: KnowledgeTypeIdSchema,
+  items: z.array(PackFacetItemSchema),
+});
+export type PackFacet = z.infer<typeof PackFacetSchema>;
 
 export const PackNeighborNodeSchema = z.object({
   id: z.string(),
@@ -107,6 +135,7 @@ export const PackBudgetSectionEnum = z.enum([
   'anchorImpact',
   'neighborhood',
   'related',
+  'facets',
   'alternatives',
   'focus',
   'problemStatus',
@@ -166,10 +195,21 @@ export const ContextPackSchema = z.object({
   featureTreeDigest: z.string().max(500).optional(),
   /** Echo of the request query (when resolved via search). */
   query: z.string().optional(),
+  /** Routed scenario (troubleshoot / howto / requirement / …) driving facets. */
+  intent: z.string().optional(),
+  /** Code context that seeded the pack (files / symbols / diff paths). */
+  codeContext: z
+    .object({
+      files: z.array(z.string()).default([]),
+      symbols: z.array(z.string()).default([]),
+    })
+    .optional(),
   /** Primary focus asset; null when nothing matched. */
   focus: PackAssetBriefSchema.nullable(),
   /** Other hybrid hits (excluding focus). */
   alternatives: z.array(PackSearchHitSchema).default([]),
+  /** Per-type buckets for the routed scenario (omitted when empty). */
+  facets: z.array(PackFacetSchema).optional(),
   /** Ego neighborhood around focus. */
   neighborhood: z
     .object({

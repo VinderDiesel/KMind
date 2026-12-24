@@ -1,57 +1,62 @@
 import type { SqliteStore } from '../storage/sqlite-store.js';
-import { hashEmbed } from '../compiler/embedder.js';
 import { omitPendingMineDrafts } from '../experience/auto-review.js';
+import { defaultEmbedder } from '../embedding/resolve.js';
+import { cosine, type Embedder } from '../embedding/types.js';
 import type { SearchQuery, SearchResult } from './types.js';
 
+export { cosine } from '../embedding/types.js';
+
+const queryVectorCache = new Map<string, Float32Array>();
+const QUERY_CACHE_MAX = 256;
+
+async function embedQuery(embedder: Embedder, text: string): Promise<Float32Array> {
+  const key = `${embedder.id}\u0000${text}`;
+  const hit = queryVectorCache.get(key);
+  if (hit) return hit;
+  const vec = embedder.embedQuery
+    ? await embedder.embedQuery(text)
+    : await embedder.embed(text);
+  if (queryVectorCache.size >= QUERY_CACHE_MAX) {
+    const first = queryVectorCache.keys().next().value;
+    if (first !== undefined) queryVectorCache.delete(first);
+  }
+  queryVectorCache.set(key, vec);
+  return vec;
+}
+
 /**
- * Semantic search with metadata pre-filter then cosine similarity (brute force <10k).
+ * Dense retrieval: metadata pre-filter, then cosine over asset + section
+ * vectors of the embedder's model (an asset scores its best vector).
+ * Brute force over an in-memory matrix cached per index version.
  */
 export async function semanticSearch(
   store: SqliteStore,
   q: SearchQuery,
-  dimension = 384,
+  embedder: Embedder = defaultEmbedder(),
 ): Promise<SearchResult[]> {
-  const queryVec = hashEmbed(q.query, dimension);
-  const vectors = await store.getVectors({
-    project: q.project,
-    type: q.type,
-    status: q.status,
-  });
-
-  const scored = vectors
-    .map((v) => ({
-      id: v.id,
-      score: cosine(queryVec, v.embedding),
-    }))
-    .sort((a, b) => b.score - a.score)
+  if (!q.query?.trim()) return [];
+  const queryVec = await embedQuery(embedder, q.query);
+  const rows = await store.vectorIndex(embedder.id);
+  const best = new Map<string, number>();
+  for (const r of rows) {
+    if (q.project && r.project !== q.project) continue;
+    if (q.type && r.type !== q.type) continue;
+    if (q.status && r.status !== q.status) continue;
+    if (q.minConfidence !== undefined && r.confidence < q.minConfidence) continue;
+    const s = cosine(queryVec, r.embedding);
+    if (s < embedder.minSimilarity) continue;
+    const prev = best.get(r.assetId);
+    if (prev === undefined || s > prev) best.set(r.assetId, s);
+  }
+  const scored = [...best.entries()]
+    .sort((a, b) => b[1] - a[1])
     .slice(0, q.limit ?? 10);
-
+  const assets = await store.getAssets(scored.map(([id]) => id));
   const results: SearchResult[] = [];
-  for (const s of scored) {
-    const asset = await store.getAsset(s.id);
+  for (const [id, score] of scored) {
+    const asset = assets.get(id);
     if (!asset) continue;
-    if (q.minConfidence !== undefined && asset.confidence < q.minConfidence) continue;
-    results.push({
-      asset,
-      score: s.score,
-      matchedBy: ['semantic'],
-    });
+    results.push({ asset, score, matchedBy: ['semantic'] });
   }
   return omitPendingMineDrafts(results, q.status);
-}
-
-export function cosine(a: Float32Array, b: Float32Array): number {
-  const n = Math.min(a.length, b.length);
-  let dot = 0;
-  let na = 0;
-  let nb = 0;
-  for (let i = 0; i < n; i++) {
-    const av = a[i] ?? 0;
-    const bv = b[i] ?? 0;
-    dot += av * bv;
-    na += av * av;
-    nb += bv * bv;
-  }
-  const denom = Math.sqrt(na) * Math.sqrt(nb);
-  return denom === 0 ? 0 : dot / denom;
 }

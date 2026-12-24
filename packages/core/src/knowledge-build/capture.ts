@@ -23,6 +23,7 @@ import {
 } from '../compiler/capture-quality.js';
 import { assessOverviewChildrenDepth } from '../query/coverage.js';
 import { sanitizeTitle } from '../compiler/title.js';
+import { collectWriteConflicts } from '../compiler/write-value.js';
 
 export interface KnowledgeCardCaptureInput {
   project: string;
@@ -106,6 +107,15 @@ export async function assessKnowledgeCardQuality(
     );
     reasons.push(...childGate.reasons);
   }
+
+  reasons.push(
+    ...(await collectWriteConflicts(deps.store, peers, {
+      title,
+      body: input.content,
+      project,
+      links,
+    })),
+  );
 
   return {
     ok: reasons.length === 0,

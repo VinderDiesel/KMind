@@ -157,6 +157,29 @@ describe('evolution queue', () => {
     expect(again?.status).toBe('done');
   });
 
+  it('given empty acceptance questions when scan then content todo has rewrite packet', async () => {
+    const vault = createVault(vaultRoot);
+    writeFileSync(
+      path.join(vaultRoot, 'FEATURE_TREE.md'),
+      '## D. 验收题单\n\n1.\n2.\n',
+    );
+    await store.upsertAsset(
+      createKnowledgeAsset({
+        id: 'k-2026-10-30-202',
+        title: '问数知识总览',
+        type: 'architecture_design',
+        project: 'demo',
+        body: '## 导航\nthin hub\n',
+      }),
+    );
+    const { queue } = await runEvolutionScan(vault, store);
+    const todo = queue.items.find(
+      (i) => i.source === 'content' && i.code === 'answer_gap',
+    );
+    expect(todo?.rewritePacket?.kind).toBe('answer_gap');
+    expect(todo?.rewritePacket?.evidenceRule).toContain('禁止编造');
+  });
+
   it('given no feedback when scan then zero feedback todos', async () => {
     const vault = createVault(vaultRoot);
     const { queue } = await runEvolutionScan(vault, store);

@@ -3,7 +3,9 @@ import path from 'node:path';
 import type { EvalAblation, KnowledgeAsset } from '@kmind/shared';
 import { createVault } from '../storage/vault.js';
 import { SqliteStore } from '../storage/sqlite-store.js';
-import { hashEmbed } from '../compiler/embedder.js';
+import { defaultEmbedder } from '../embedding/resolve.js';
+import { indexAssetVectors } from '../embedding/index-vectors.js';
+import type { Embedder } from '../embedding/types.js';
 
 const SEMANTIC_TYPES: ReadonlySet<string> = new Set(['concept']);
 const LESSON_TYPES: ReadonlySet<string> = new Set([
@@ -15,12 +17,15 @@ const LESSON_TYPES: ReadonlySet<string> = new Set([
 /**
  * Build an isolated snapshot vault for one eval ablation layer.
  * Copies assets from sourceStore into targetRoot (fresh vault dir) and cleans
- * up via cleanup() when the eval run finishes.
+ * up via cleanup() when the eval run finishes. Vectors come from `embedder`
+ * (offline n-gram default) except under `no_vectors`; `no_graph` strips
+ * related/links edges; `no_entities` leaves the entity layer empty.
  */
 export async function buildEvalSnapshot(
   sourceStore: SqliteStore,
   ablation: EvalAblation,
   targetRoot: string,
+  opts: { embedder?: Embedder } = {},
 ): Promise<{ store: SqliteStore; cleanup: () => Promise<void> }> {
   const sourceAssets = await sourceStore.queryAssets({ limit: 100_000 });
   let cloned: KnowledgeAsset[] = sourceAssets.map((a) => ({
@@ -42,6 +47,10 @@ export async function buildEvalSnapshot(
         metadata,
       };
     });
+  }
+
+  if (ablation === 'no_graph') {
+    cloned = cloned.map((a) => ({ ...a, related: [], links: [] }));
   }
 
   const removedIds = new Set<string>();
@@ -88,10 +97,10 @@ export async function buildEvalSnapshot(
   }
   for (const a of cloned) {
     await store.upsertAsset(a);
-    await store.upsertVector(
-      a.id,
-      hashEmbed(`${a.title}\n${a.body}`, 384),
-    );
+  }
+  if (ablation === 'no_entities') store.clearEntities();
+  if (ablation !== 'no_vectors') {
+    await indexAssetVectors(store, opts.embedder ?? defaultEmbedder(), cloned);
   }
 
   return {

@@ -49,7 +49,7 @@ export function resolvePackMaxChars(
  * Enforce a disclosure char budget on a ContextPack (deterministic, read-only
  * on the vault). Trims lower-priority sections in a fixed order and attaches
  * the `budget` telemetry field:
- *   anchorImpact -> neighborhood -> related -> alternatives -> focus.bodyExcerpt -> problemStatus
+ *   anchorImpact -> neighborhood -> related -> facets -> alternatives -> focus.bodyExcerpt -> problemStatus
  * Focus is never dropped. Idempotent: already-dropped content is not restored.
  */
 export function enforcePackBudget(
@@ -130,6 +130,24 @@ export function enforcePackBudget(
     while (!fits() && state.related.length > 0) state.related.pop();
   };
 
+  const trimFacets = (): void => {
+    const facets = state.facets;
+    if (!facets || facets.length === 0) return;
+    mark('facets');
+    for (let i = facets.length - 1; i >= 0 && !fits(); i--) {
+      for (const item of facets[i]!.items) {
+        delete item.matchedSections;
+        delete item.summary;
+      }
+    }
+    while (!fits() && facets.length > 0) {
+      const last = facets[facets.length - 1]!;
+      if (last.items.length > 1) last.items.pop();
+      else facets.pop();
+    }
+    if (facets.length === 0) delete state.facets;
+  };
+
   const trimAlternatives = (): void => {
     if (state.alternatives.length === 0) return;
     mark('alternatives');
@@ -162,6 +180,7 @@ export function enforcePackBudget(
     if (!fits()) trimAnchorImpact();
     if (!fits()) trimNeighborhood();
     if (!fits()) trimRelated();
+    if (!fits()) trimFacets();
     if (!fits()) trimAlternatives();
     if (!fits()) trimFocusBody();
     if (!fits()) trimProblemStatus();

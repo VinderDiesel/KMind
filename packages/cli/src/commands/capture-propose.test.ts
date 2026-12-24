@@ -15,6 +15,15 @@ import { cmdCapture, parseAnchorsOption, parseRelatedOption } from './capture.js
 import { cmdCaptureCommit, cmdCapturePropose } from './capture-propose.js';
 
 const QUALITY_BODY = `
+## 适用场景
+增量写入同项目知识，且已有 hub 需要挂 related 时。
+
+## 适用边界
+只覆盖 CLI capture-propose / commit 字段透传，不覆盖 MCP handler。
+
+## 验证方式
+运行 \`pnpm --filter @kmind/cli test\` 中 capture-propose 用例，确认 commit 后字段仍在。
+
 ## 实现方式
 1. step one with enough detail for the quality gate length budget and concrete paths.
 2. step two continues the implementation narrative with packages/cli/src/commands/capture-propose.ts.
@@ -138,7 +147,30 @@ describe('CLI capture-propose field passthrough', () => {
     }) as typeof process.stdout.write;
     let proposalId = '';
     try {
-      await cmdCapturePropose(ctx, QUALITY_BODY, {
+      await cmdCapturePropose(ctx, `
+## 适用场景
+两阶段提交时，子卡必须带 related 挂到已有种子卡。
+
+## 适用边界
+只验证 propose 把 related 与 anchors 传到 commit；不覆盖 MCP。
+
+## 实现方式
+1. \`cmdCapturePropose\` 把 related 写入 proposal fields。
+2. \`cmdCaptureCommit\` 读出 fields 再调用 \`cmdCapture\`。
+3. 子卡标题是 incremental child，正文描述提交链路而不是种子卡内容。
+
+## 注意事项
+- 子卡与种子卡正文必须能区分，否则近似重复闸会拒绝。
+- commit 前 proposal 状态必须是 open。
+
+## 红线规避
+- **禁止** commit 时丢掉 related。
+- **禁止** 二次 commit 同一 proposalId。
+
+## 验证方式
+跑 \`packages/cli/src/commands/capture-propose.test.ts\`，确认 commit 后库里出现 incremental child，且 related 指向种子卡。
+正文需要写清 propose 落盘路径 \`audit/proposals\`、commit 读取 fields、以及失败时 \`capture commit created 0 assets\` 的排查顺序：先看质量闸 reasons，再看 related 是否传到 capture。
+`, {
         project: 'demo',
         type: 'best_practice',
         title: 'incremental child',

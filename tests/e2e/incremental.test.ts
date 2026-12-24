@@ -12,6 +12,15 @@ import {
 } from '../../packages/core/src/index.js';
 
 const QUALITY_BODY = `
+## 适用场景
+增量编译同一份未改动的 manual raw 时。
+
+## 适用边界
+只覆盖 hash 未变的跳过路径；force 重编仍应写出资产。
+
+## 验证方式
+运行 \`pnpm test tests/e2e/incremental.test.ts\`，确认未改 hash 时跳过编译。
+
 ## 实现方式
 1. 在 \`packages/core/src/compiler/pipeline.ts\` 的 \`createPipeline\` / \`isSessionCompileAllowed\` 增加 session 双闸门。
 2. 调用方执行 \`pnpm kmind compile\` 时跳过 \`sessions/\` raw；hook 同样生效。

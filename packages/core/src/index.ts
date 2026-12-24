@@ -11,7 +11,17 @@ export {
 } from './storage/resolve-vault.js';
 
 export { MarkdownStore, locationFromAsset, type KnowledgeLocation } from './storage/markdown-store.js';
-export { SqliteStore, type SearchQuery as StoreSearchQuery } from './storage/sqlite-store.js';
+export {
+  SqliteStore,
+  normalizeAnchorPath,
+  type SearchQuery as StoreSearchQuery,
+  type RankedAsset,
+  type ChunkHit,
+  type VectorRow,
+  type RebuildResult,
+  type AnchorRow,
+  type EntityRow,
+} from './storage/sqlite-store.js';
 export { BlobStore } from './storage/blob-store.js';
 export { FieldEncryption } from './storage/encryption.js';
 
@@ -57,6 +67,42 @@ export {
   type RawCandidate,
 } from './compiler/classifier.js';
 export { LocalEmbedder, hashEmbed, type Embedder } from './compiler/embedder.js';
+export { cosine, l2normalize } from './embedding/types.js';
+export { NgramHashEmbedder, ngramHashEmbed } from './embedding/ngram-embedder.js';
+export {
+  OllamaEmbedder,
+  OpenAiCompatibleEmbedder,
+  type HttpEmbedderOptions,
+} from './embedding/http-embedders.js';
+export { TransformersEmbedder } from './embedding/transformers-embedder.js';
+export {
+  createEmbedder,
+  defaultEmbedder,
+  resolveVaultEmbedder,
+  type EmbeddingConfig,
+} from './embedding/resolve.js';
+export {
+  indexAssetVectors,
+  backfillMissingVectors,
+  type VectorIndexResult,
+} from './embedding/index-vectors.js';
+export {
+  segmentText,
+  toIndexText,
+  queryTokens,
+  buildFtsMatch,
+  identifierParts,
+  contentTokens,
+} from './text/segment.js';
+export { splitSections, contentHash, type BodySection } from './text/sections.js';
+export {
+  extractEntities,
+  classifySpan,
+  entityId,
+  normalizeEntityName,
+  type EntityKind,
+  type ExtractedEntity,
+} from './entity/extract.js';
 export {
   extractCodeAnchors,
   readCodeAnchors,
@@ -107,6 +153,30 @@ export {
   type KnowledgeQualityReport,
   type QualityDimensionSlice,
 } from './query/quality-dimensions.js';
+export {
+  inventoryProjectContent,
+  loadFeatureTreeInventory,
+  parseFeatureTreeInventory,
+  applyContentInventory,
+  buildRewritePacket,
+  findNearDuplicate,
+  duplicateCaptureReason,
+  solvesLinkReason,
+  type ContentInventory,
+  type ContentGap,
+  type RewritePacket,
+} from './query/content-inventory.js';
+export {
+  collectWriteConflicts,
+  finalizeWriteValue,
+  isActionableVerification,
+  scoreWriteValue,
+  type WriteValueResult,
+} from './compiler/write-value.js';
+export {
+  runContentEval,
+  type ContentEvalReport,
+} from './eval/content-eval.js';
 export {
   buildProtocolReceipt,
   evaluateRecentRecall,
@@ -198,7 +268,37 @@ export {
   PACK_BUDGET_MIN_CHARS,
   PACK_BUDGET_MAX_CHARS,
 } from './query/pack-budget.js';
-export { hybridSearch } from './query/hybrid.js';
+export { hybridSearch, rrfFuse, RRF_K, type RankedList } from './query/hybrid.js';
+export {
+  retrieve,
+  expandAliases,
+  defaultChannelWeights,
+  type RetrieveQuery,
+  type RetrieveResult,
+  type ChannelWeights,
+} from './query/retrieve.js';
+export { queryIdentifiers } from './query/fulltext.js';
+export {
+  feedbackPrior,
+  loadCardFeedback,
+  loadRankerWeights,
+  saveRankerIfImproved,
+  mineSynonyms,
+  expandWithSynonyms,
+  loadSynonyms,
+  saveSynonyms,
+  trainChannelWeights,
+  type CardFeedback,
+} from './query/ranker.js';
+export { suggestLinks, moduleOverview } from './query/link-suggest.js';
+export {
+  checkEdge,
+  classLineage,
+  isA,
+  transitiveClosure,
+  recordClassHit,
+  classHitCounts,
+} from './ontology/reason.js';
 export { parseGraphQuery } from './query/graph-parser.js';
 export {
   buildEgoGraph,
@@ -558,7 +658,10 @@ export {
   saveExperienceMineCursor,
   lookbackSinceIso,
 } from './experience/mine-cursor.js';
-export { draftFromGitChangeUnit } from './experience/mine-draft.js';
+export {
+  draftFromGitChangeUnit,
+  isLowSignalMineUnit,
+} from './experience/mine-draft.js';
 export {
   PATTERN_TRANSFERABLE_TYPES,
   isPatternTransferableType,
@@ -568,6 +671,7 @@ export {
   buildPatternSearchBlob,
   classifyExperienceDraft,
   scenarioMatchBoost,
+  titleMatchBoost,
 } from './experience/pattern-contract.js';
 export {
   reviewMinedDraft,

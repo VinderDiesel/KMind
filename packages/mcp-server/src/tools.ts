@@ -138,6 +138,25 @@ export const MCP_TOOLS: McpToolDef[] = [
           type: 'string',
           description: 'ISO datetime historical view for focus selection.',
         },
+        files: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Repo-relative files the task touches (max 20). Seeds anchor recall.',
+        },
+        symbols: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Symbols the task touches (max 20). Callers are added when Codegraph is available.',
+        },
+        diff: {
+          type: 'string',
+          description: 'Unified diff (max 20000 chars). Touched paths are treated as files.',
+        },
+        excludeIds: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Card ids already injected this session (max 40). Incremental pack skips them.',
+        },
       },
     },
   },
@@ -356,7 +375,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'kmind_evolution_queue',
     description:
-      'ADR-002 evolution todo queue (read): open coverage + lint items. Diagnosis only — never auto-captures. Use after scan; Agents should work nextActions then ack via CLI. Pass refresh=true to rescan first.',
+      'ADR-002 evolution todo queue (read): open coverage + lint + content items. Diagnosis only — never auto-captures. Pass packetId to fetch a read-only rewrite packet. Pass refresh=true to rescan first.',
     effect: 'read',
     inputSchema: {
       type: 'object',
@@ -375,6 +394,10 @@ export const MCP_TOOLS: McpToolDef[] = [
         project: {
           type: 'string',
           description: 'Optional project filter',
+        },
+        packetId: {
+          type: 'string',
+          description: 'When set, return the read-only rewrite packet for this todo id',
         },
       },
     },

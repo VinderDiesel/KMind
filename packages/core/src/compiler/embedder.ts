@@ -1,14 +1,19 @@
-/**
- * Local text embedder. Uses a deterministic hash-based embedding when ONNX
- * model is unavailable so offline tests still pass.
- */
-export interface Embedder {
-  embed(text: string): Promise<Float32Array>;
-  embedBatch(texts: string[]): Promise<Float32Array[]>;
-}
+import type { Embedder } from '../embedding/types.js';
 
+export type { Embedder } from '../embedding/types.js';
+
+/**
+ * Legacy bag-of-chars embedder (`hash-v1`). Kept for the freshness judge's
+ * pair features; the index default is `NgramHashEmbedder`.
+ */
 export class LocalEmbedder implements Embedder {
-  constructor(private readonly dimension = 384) {}
+  readonly id: string;
+  readonly minSimilarity = 0.5;
+  readonly local = true;
+
+  constructor(readonly dimension = 384) {
+    this.id = `hash-v1:${dimension}`;
+  }
 
   async embed(text: string): Promise<Float32Array> {
     return hashEmbed(text, this.dimension);
@@ -20,7 +25,8 @@ export class LocalEmbedder implements Embedder {
 }
 
 /**
- * Simple bag-of-chars hashing to fixed-dim unit vector (offline stand-in for ONNX).
+ * Simple bag-of-chars hashing to fixed-dim unit vector. Must stay aligned
+ * with `@kmind/freshness-judge` `hashEmbed` (pair features).
  */
 export function hashEmbed(text: string, dimension: number): Float32Array {
   const vec = new Float32Array(dimension);

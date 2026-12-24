@@ -5,6 +5,7 @@ import {
   extractPatternSections,
   patternMetadataFromContent,
   scenarioMatchBoost,
+  titleMatchBoost,
   buildPatternSearchBlob,
 } from './pattern-contract.js';
 import type { KnowledgeAsset } from '@kmind/shared';
@@ -91,6 +92,23 @@ describe('pattern-contract', () => {
       1.1,
     );
     expect(scenarioMatchBoost('完全无关的词zzz', asset)).toBe(1);
+  });
+
+  it('given title overlap when boosting then titled card wins over a generic scenario hit', () => {
+    const titled = stubAsset({
+      type: 'architecture_design',
+      title: '个人经验 git mine：注册列表',
+      body: '从注册仓库挖掘经验。',
+    });
+    const generic = stubAsset({
+      type: 'pitfall',
+      title: '写入闸门不一致',
+      body: richBody,
+      metadata: patternMetadataFromContent(richBody),
+    });
+    expect(titleMatchBoost('从个人 git 历史挖掘经验', titled)).toBeGreaterThan(
+      titleMatchBoost('从个人 git 历史挖掘经验', generic),
+    );
   });
 
   it('builds searchable blob including scenario', () => {

@@ -9,9 +9,9 @@ import {
 import type { HealthIssue } from './expiry.js';
 
 /**
- * Flag personal transferable cards missing 适用场景 / 适用边界.
- * Also soft-flags project cards whose type benefits from a boundary (low only,
- * never vetoes coverage.complete).
+ * Flag transferable cards missing 适用场景 / 适用边界.
+ * Project transferable gaps are medium and can veto coverage.complete.
+ * Personal drafts stay low until confirm. Concept cards keep a heading check.
  * Diagnosis only — does not auto-fill bodies.
  */
 const PROJECT_BOUNDARY_TYPES: ReadonlySet<string> = new Set([
@@ -42,13 +42,24 @@ export function checkMissingPatternScenario(
       });
       continue;
     }
+    if (isPatternTransferableType(a.type)) {
+      const contract = assessPatternContract(a.body, a.type);
+      if (contract.ok) continue;
+      issues.push({
+        rule: 'pattern_scenario',
+        severity: 'medium',
+        assetId: a.id,
+        message: `项目可迁移卡缺场景契约：${contract.reasons.join('；')}`,
+      });
+      continue;
+    }
     if (!PROJECT_BOUNDARY_TYPES.has(a.type)) continue;
     if (BOUNDARY_HEADING.test(a.body)) continue;
     issues.push({
       rule: 'pattern_scenario',
-      severity: 'low',
+      severity: 'medium',
       assetId: a.id,
-      message: `项目卡缺「## 适用场景 / 适用边界」：建议写清前提与不适用范围（仅提示，不阻断 complete）`,
+      message: `项目卡缺「## 适用场景 / 适用边界」：写清前提与不适用范围后再验收`,
     });
   }
   return issues;

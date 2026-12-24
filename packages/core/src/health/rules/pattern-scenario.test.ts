@@ -28,13 +28,13 @@ function asset(overrides: Record<string, unknown>) {
 }
 
 describe('checkMissingPatternScenario', () => {
-  it('given project pitfall without boundary when checked then one low issue', () => {
+  it('given project pitfall without boundary when checked then one medium issue', () => {
     const issues = checkMissingPatternScenario([
       asset({ type: 'pitfall', project: 'demo-app' }),
     ]);
     expect(issues).toHaveLength(1);
     expect(issues[0]?.rule).toBe('pattern_scenario');
-    expect(issues[0]?.severity).toBe('low');
+    expect(issues[0]?.severity).toBe('medium');
     expect(issues[0]?.assetId).toBe('k-2026-10-20-001-abcd');
   });
 

@@ -1,5 +1,9 @@
 import type { AssetTypeDef, KnowledgeType } from '@kmind/shared';
-import { assessPatternContract } from '../experience/pattern-contract.js';
+import {
+  assessPatternContract,
+  isActionableVerification,
+  isPatternTransferableType,
+} from '../experience/pattern-contract.js';
 
 export interface CaptureQualityOptions {
   title?: string;
@@ -237,15 +241,6 @@ export function assessCaptureQuality(
       if (!coveredIds.has('cautions') && !coveredIds.has('redlines')) {
         reasons.push('缺少注意事项或红线规避（以后如何不再踩坑）');
       }
-      if (
-        type === 'problem_solution' &&
-        !links.some((l) => l.relation === 'solves') &&
-        related.length === 0
-      ) {
-        hints.push(
-          '建议 links:[{id:问题id, relation:"solves"}] 挂到 problem，便于确认是否已解决',
-        );
-      }
     }
 
     if (profile !== 'problem') {
@@ -371,10 +366,25 @@ export function assessCaptureQuality(
     );
   }
 
-  if (options.personalPattern && !overview) {
+  if (!overview && isPatternTransferableType(type)) {
     const pattern = assessPatternContract(text, type);
     reasons.push(...pattern.reasons);
-    hints.push(...pattern.hints);
+    hints.push(...pattern.hints.filter((h) => !h.includes('验证方式')));
+    const verification = pattern.sections.verification?.trim() ?? '';
+    if (!isActionableVerification(verification)) {
+      reasons.push(
+        '可迁移卡须含「## 验证方式」并写清可核对证据（命令、指标或前后对比）',
+      );
+    }
+  }
+
+  if (
+    type === 'problem_solution' &&
+    !links.some((l) => l.relation === 'solves')
+  ) {
+    reasons.push(
+      'problem_solution 必须 links:[{id:问题id, relation:"solves"}] 指向已有 problem，禁止方案单独入库',
+    );
   }
 
   if (

@@ -16,6 +16,15 @@ export const PlatformScheduleEntrySchema = z.object({
 });
 export type PlatformScheduleEntry = z.infer<typeof PlatformScheduleEntrySchema>;
 
+/** Vector embedding providers (see `config.embedding`). */
+export const EmbeddingProviderEnum = z.enum([
+  'hash',
+  'ollama',
+  'openai-compatible',
+  'transformers',
+]);
+export type EmbeddingProvider = z.infer<typeof EmbeddingProviderEnum>;
+
 export const KMindConfigSchema = z.object({
   version: z.string(),
   vaultPath: z.string(),
@@ -25,11 +34,33 @@ export const KMindConfigSchema = z.object({
    * API keys live in env vars (only `apiKeyEnv` is persisted).
    */
   llm: LlmConfigSchema.default({}),
+  /**
+   * Vector channel. `hash` = offline deterministic n-gram hashing (default);
+   * `ollama` / `openai-compatible` = real semantic models over HTTP;
+   * `transformers` = optional local ONNX via `@huggingface/transformers`
+   * (not a core dependency). Changing provider/model/dimension re-embeds on
+   * the next `kmind reindex`.
+   */
   embedding: z
     .object({
       enabled: z.boolean().default(true),
+      provider: EmbeddingProviderEnum.default('hash'),
       model: z.string().default('all-MiniLM-L6-v2'),
-      dimension: z.number().default(384),
+      dimension: z.number().int().min(16).max(8192).default(384),
+      /** Empty → provider default (ollama http://127.0.0.1:11434). */
+      baseUrl: z.string().max(2000).default(''),
+      /** Env var holding the API key (never persisted). */
+      apiKeyEnv: z.string().max(200).default('KMIND_EMBEDDING_API_KEY'),
+      timeoutMs: z.number().int().min(500).max(600_000).default(30_000),
+      batchSize: z.number().int().min(1).max(512).default(32),
+      /** Cosine floor for semantic hits (provider default when unset). */
+      minSimilarity: z.number().min(-1).max(1).optional(),
+      /** Instruction prefix for query-side text (e5/bge style models). */
+      queryPrefix: z.string().max(200).default(''),
+      /** Instruction prefix for document-side text. */
+      documentPrefix: z.string().max(200).default(''),
+      /** Also embed `##` sections (chunk vectors) for section-level recall. */
+      chunkVectors: z.boolean().default(true),
       quantization: z.enum(['none', 'sq8']).default('none'),
       adaptiveIndex: z.boolean().default(true),
       hnswThreshold: z.number().default(10_000),

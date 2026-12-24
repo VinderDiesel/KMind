@@ -14,6 +14,11 @@ import type { SqliteStore } from '../storage/sqlite-store.js';
 import { runHealthCheck } from '../health/checker.js';
 import { inferCodeRootFromVault } from '../query/anchor-fs.js';
 import { assessProjectCoverage } from '../query/coverage.js';
+import {
+  buildRewritePacket,
+  inventoryProjectContent,
+  loadFeatureTreeInventory,
+} from '../query/content-inventory.js';
 import { buildBootstrapPlanForVault } from '../bootstrap/vault-plan.js';
 import { loadRecentRecallFeedback } from '../observability/recall-feedback.js';
 
@@ -95,6 +100,9 @@ export async function runEvolutionScan(
 
   const health = await runHealthCheck(vault, store);
   for (const issue of health.issues) {
+    if (issue.rule === 'duplicate_detail' || issue.rule === 'case_chain') {
+      continue;
+    }
     const id = todoId(
       'health',
       issue.rule,
@@ -160,6 +168,35 @@ export async function runEvolutionScan(
         code: 'next_action',
         message: action,
         nextAction: action,
+        status: kept?.status ?? 'open',
+        updatedAt: scannedAt,
+      });
+    }
+
+    const featureTree = await loadFeatureTreeInventory(vault.root);
+    const inventory = inventoryProjectContent(assets, {
+      project,
+      featureTree,
+    });
+    for (const gap of inventory.gaps) {
+      if (gap.severity === 'low') continue;
+      const packet = buildRewritePacket(gap);
+      const id = todoId(
+        'content',
+        gap.kind,
+        `${project}:${gap.assetId ?? ''}:${gap.message}`,
+      );
+      const kept = preserved.get(id);
+      upsert({
+        id,
+        source: 'content',
+        severity: gap.severity,
+        project,
+        ...(gap.assetId ? { assetId: gap.assetId } : {}),
+        code: gap.kind,
+        message: gap.message,
+        nextAction: packet.nextAction,
+        rewritePacket: packet,
         status: kept?.status ?? 'open',
         updatedAt: scannedAt,
       });
@@ -270,6 +307,44 @@ export async function runEvolutionScan(
     }
   } catch {
     // Feedback read failures must not abort health/coverage evolution scan.
+  }
+
+  try {
+    const feedback = await loadRecentRecallFeedback(vault.auditDir, {
+      windowHours: FEEDBACK_TRIAGE_WINDOW_HOURS,
+    });
+    const unapplied = new Map<string, number>();
+    for (const entry of feedback) {
+      const focus = entry.focusId?.trim();
+      if (!focus || entry.applied === true) continue;
+      unapplied.set(focus, (unapplied.get(focus) ?? 0) + 1);
+    }
+    for (const [assetId, count] of unapplied) {
+      if (count < 2) continue;
+      const packet = buildRewritePacket({
+        kind: 'unapplied_gap',
+        severity: 'medium',
+        assetId,
+        message: `召回 ${count} 次仍未 applied`,
+        missing: ['适用场景', '适用边界', '验证方式'],
+      });
+      const id = todoId('content', 'unapplied_gap', assetId);
+      const kept = preserved.get(id);
+      upsert({
+        id,
+        source: 'content',
+        severity: 'medium',
+        assetId,
+        code: 'unapplied_gap',
+        message: `卡片 ${assetId} 被召回 ${count} 次但未标记 applied`,
+        nextAction: packet.nextAction,
+        rewritePacket: packet,
+        status: kept?.status ?? 'open',
+        updatedAt: scannedAt,
+      });
+    }
+  } catch {
+    // Unapplied feedback is diagnostic; scan continues.
   }
 
   // Keep preserved done/dismissed that disappeared from scan (history).

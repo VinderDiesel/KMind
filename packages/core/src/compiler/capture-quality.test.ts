@@ -167,6 +167,12 @@ describe('assessCaptureQuality', () => {
 
   it('given code title with protocol dump when assess then topic-drift hint', () => {
     const body = `
+## 适用场景
+导出纯函数供单测与 DigTask 锚定，且调用方只需拿到返回值时。
+## 适用边界
+不覆盖协议说明、coverage 验收或会话编译闸门。
+## 验证方式
+运行 \`pnpm test\` 并确认 hello 单测仍通过。
 ## 实现方式
 1. 在 \`packages/core/src/hello.ts\` 的 \`hello\` 导出中保持纯函数、无副作用，便于单测与 DigTask 锚定。
 2. 调用方通过 \`import { hello } from './hello.js'\` 使用；禁止平行复制实现。
@@ -347,5 +353,52 @@ describe('scope helpers', () => {
       typeDef: reg.get('incident') ?? undefined,
     });
     expect(res.ok).toBe(true);
+  });
+
+  it('given project pitfall without scenario when assessed then rejected', () => {
+    const body = `${DETAILED_FEATURE}
+## 现象
+中文查询为空。
+## 根因
+unicode61 不切分汉字。
+## 正确做法
+先分词再写入 FTS。
+`;
+    const res = assessCaptureQuality(body, 'pitfall', { title: '中文召回为空' });
+    expect(res.ok).toBe(false);
+    expect(res.reasons.some((r) => r.includes('适用场景'))).toBe(true);
+  });
+
+  it('given transferable card without actionable verification when assessed then rejected', () => {
+    const body = `${DETAILED_FEATURE}
+## 适用场景
+导出纯函数供单测锚定，且调用方只需拿到返回值时。
+## 适用边界
+不覆盖协议说明或会话编译闸门。
+## 验证方式
+确认前补充可核对证据。
+`;
+    const res = assessCaptureQuality(body, 'best_practice', {
+      title: 'hello 纯函数导出',
+    });
+    expect(res.ok).toBe(false);
+    expect(res.reasons.some((r) => r.includes('验证方式'))).toBe(true);
+  });
+
+  it('given problem_solution without solves when assessed then rejected', () => {
+    const body = `${DETAILED_FEATURE}
+## 适用场景
+平台接入仍走旧 adapters 注册表时。
+## 适用边界
+只覆盖 descriptor 接入，不覆盖遗留内部件的删除。
+## 验证方式
+运行 \`kmind search "descriptor 接入"\` 并确认方案卡可召回。
+`;
+    const res = assessCaptureQuality(body, 'problem_solution', {
+      title: '平台接入统一到 descriptor',
+      links: [],
+    });
+    expect(res.ok).toBe(false);
+    expect(res.reasons.some((r) => r.includes('solves'))).toBe(true);
   });
 });

@@ -26,6 +26,37 @@ export async function cmdEvolutionScan(ctx: AppContext): Promise<void> {
 }
 
 /**
+ * Print the read-only rewrite packet for one content todo.
+ */
+export async function cmdEvolutionPacket(
+  ctx: AppContext,
+  id: string,
+): Promise<void> {
+  const queue = await loadEvolutionQueue(ctx.vault);
+  const item = queue.items.find((i) => i.id === id);
+  if (!item?.rewritePacket) {
+    fail(
+      new KMindError(`evolution packet not found: ${id}`, {
+        category: 'GRAPH_ERROR',
+        severity: 'medium',
+        retryable: true,
+        suggestion: '先 kmind evolution scan，再对 source=content 的待办取改写包',
+      }),
+      ctx.json,
+    );
+  }
+  success(
+    {
+      id: item.id,
+      code: item.code,
+      message: item.message,
+      rewritePacket: item.rewritePacket,
+    },
+    ctx.json,
+  );
+}
+
+/**
  * Show persisted evolution queue.
  */
 export async function cmdEvolutionStatus(

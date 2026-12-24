@@ -21,13 +21,18 @@ import {
   buildKnowledgeQualityReport,
   type KnowledgeQualityReport,
 } from './quality-dimensions.js';
+import {
+  applyContentInventory,
+  inventoryProjectContent,
+  loadFeatureTreeInventory,
+} from './content-inventory.js';
 
 export type CoverageWithProtocol = CoverageReport & {
   protocolViolation: ProtocolViolation[];
   recentRecall: RecentRecall;
   claimCompleteAllowed: boolean;
   codegraphAvailable?: boolean | null;
-  /** Three-dimension quality scores (coverage / content / diversity). */
+  /** Quality scores: coverage, content, diversity, answerability, usefulness. */
   quality: KnowledgeQualityReport;
 };
 
@@ -151,6 +156,13 @@ export async function finalizeCoverageWithProtocol(
     codegraphAvailable = enriched.codegraphAvailable;
   }
 
+  const featureTree = await loadFeatureTreeInventory(vault.root);
+  const inventory = inventoryProjectContent(projectAssets, {
+    project: working.project,
+    featureTree,
+  });
+  working = applyContentInventory(working, inventory);
+
   const pollutionAssets =
     opts?.pollutionAssets ??
     (await store.queryAssets({ limit: 100_000 }));
@@ -171,7 +183,7 @@ export async function finalizeCoverageWithProtocol(
     codegraphAvailable,
   });
 
-  const quality = buildKnowledgeQualityReport(working, projectAssets);
+  const quality = buildKnowledgeQualityReport(working, projectAssets, inventory);
 
   return {
     ...working,

@@ -12,6 +12,15 @@ import { handleToolCall, type HandlerContext } from './handlers.js';
 
 /** Same depth body as pipeline.test — passes capture quality gate. */
 const QUALITY_BODY = `
+## 适用场景
+MCP capture 带 bootstrapTask，需要过质量闸并标记 DigTask 时。
+
+## 适用边界
+只覆盖 kmind_capture 进度标记；不覆盖 bootstrap preview。
+
+## 验证方式
+运行 MCP bootstrap-task 测试，确认 capture 后进度标 done。
+
 ## 实现方式
 1. 在 \`packages/core/src/compiler/pipeline.ts\` 的 \`createPipeline\` / \`isSessionCompileAllowed\` 增加 session 双闸门。
 2. 调用方执行 \`pnpm kmind compile\` 时跳过 \`sessions/\` raw；hook 同样生效。

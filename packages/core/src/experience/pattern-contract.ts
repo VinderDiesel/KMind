@@ -3,6 +3,7 @@ import {
   type KnowledgeAsset,
   type KnowledgeType,
 } from '@kmind/shared';
+import { contentTokens } from '../text/segment.js';
 
 /** Types that must be scenario-indexed for cross-project reuse. */
 export const PATTERN_TRANSFERABLE_TYPES: ReadonlySet<KnowledgeType> = new Set([
@@ -89,6 +90,20 @@ export function assessPatternContract(
   return { ok: reasons.length === 0, reasons, hints, sections };
 }
 
+const WEAK_VERIFICATION =
+  /待补充|确认前补充|以后再补|TODO|TBD|暂无证据|细节可能不完整/;
+
+/**
+ * Verification must name a checkable command, metric, or before/after result.
+ * Used by new transferable writes; existing cards stay inventory-low instead of complete-veto.
+ */
+export function isActionableVerification(text: string | undefined): boolean {
+  const value = text?.trim() ?? '';
+  if (value.length < 12) return false;
+  if (WEAK_VERIFICATION.test(value)) return false;
+  return /`|命令|测试|单测|指标|对比|kmind |pnpm |git |search |pack /i.test(value);
+}
+
 /**
  * Summarize scenario/boundary for metadata (≤500 / ≤1000 per schema).
  */
@@ -154,6 +169,21 @@ export function classifyExperienceDraft(asset: KnowledgeAsset): {
   return { kind: 'pattern', label: '可迁移模式候选' };
 }
 
+/** Vault-wide words that appear in many titles and scenarios. */
+const PRIOR_GENERIC: ReadonlySet<string> = new Set([
+  '知识',
+  '经验',
+  '卡片',
+  '项目',
+  '检索',
+  '结果',
+  '命令',
+  '查看',
+  '生成',
+  '自动',
+  '完整',
+]);
+
 /**
  * Score boost when query terms hit scenario metadata / 适用场景 section.
  */
@@ -161,12 +191,7 @@ export function scenarioMatchBoost(
   query: string,
   asset: KnowledgeAsset,
 ): number {
-  const q = query.trim().toLowerCase();
-  if (!q) return 1;
-  const tokens = q
-    .split(/[\s,，、/|]+/)
-    .map((t) => t.trim())
-    .filter((t) => t.length >= 2);
+  const tokens = matchTokens(query);
   if (tokens.length === 0) return 1;
 
   const scenario =
@@ -178,17 +203,40 @@ export function scenarioMatchBoost(
   const hay = scenario.toLowerCase();
   if (!hay.trim()) return 1;
 
-  let hits = 0;
-  for (const t of tokens) {
-    if (hay.includes(t)) hits += 1;
-  }
-  if (hits === 0) return 1;
+  const hits = tokens.filter((t) => hay.includes(t));
+  if (hits.length === 0) return 1;
+  // Common vault words alone must not lift a long scenario over a titled card.
+  if (!hits.some((t) => !PRIOR_GENERIC.has(t))) return 1;
+  if (hits.length < 2 && hits.length / tokens.length < 0.5) return 1;
   // Personal transferable patterns get a stronger boost on scenario hit.
   const personalPattern =
     asset.project === PERSONAL_EXPERIENCE_PROJECT &&
     isPatternTransferableType(asset.type);
-  const base = 1 + Math.min(0.55, hits * 0.18);
-  return personalPattern ? base * 1.15 : base;
+  const base = 1 + Math.min(0.45, hits.length * 0.15);
+  return personalPattern ? base * 1.1 : base;
+}
+
+/**
+ * Boost cards whose title covers the query. Title is a stronger identity signal
+ * than a long scenario paragraph that happens to share one common word.
+ */
+export function titleMatchBoost(query: string, asset: KnowledgeAsset): number {
+  const tokens = matchTokens(query);
+  if (tokens.length === 0) return 1;
+  const hay = asset.title.toLowerCase();
+  const hits = tokens.filter((t) => hay.includes(t));
+  if (hits.length === 0) return 1;
+  const distinctive = hits.filter((t) => !PRIOR_GENERIC.has(t));
+  if (distinctive.length === 0) return 1.06;
+  const ratio = distinctive.length / tokens.length;
+  if (ratio >= 0.34 || distinctive.length >= 2) return 1.45;
+  return 1.18;
+}
+
+function matchTokens(query: string): string[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  return contentTokens(q).filter((token) => token.length >= 2);
 }
 
 function extractH2Body(content: string, heading: string): string {

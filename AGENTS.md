@@ -32,7 +32,7 @@ Skills（`kmind-capture` / `kmind-code-bridge`）是细则；本文是**默认�
    - **多请求 / 并行 I/O / 性能优化 / 同类可复用工程套路**（先 pack 个人经验模式卡）
 2. **查结构** — 需要符号 / 调用链 / 影响面时用 Codegraph（`codegraph_explore` + `projectPath`）；无索引再用 Read/Grep。
 3. **实现 / 作答** — 复用库内结论并点名资产 id+type；把「适用场景/边界/红线」写进方案；要推翻旧结论须新卡并 `supersedes` 旧 id。
-4. **沉淀** — 决策闭合、可复用实践、踩坑、架构取舍 → 走 `kmind_capture_suggest` → 人确认（或会话内等价确认）→ `kmind_capture`。跨项目套路用个人经验，`best_practice`/`pitfall`/`problem_solution` **必须**含 `## 适用场景` + `## 适用边界`。用户不必说「记一下」。套用模式后可 `kmind_recall_feedback`。
+4. **沉淀** — 决策闭合、可复用实践、踩坑、架构取舍 → 走 `kmind_capture_suggest` → 人确认（或会话内等价确认）→ `kmind_capture`。跨项目套路用个人经验，`best_practice`/`pitfall`/`problem_solution` **必须**含 `## 适用场景` + `## 适用边界` + 可核对的 `## 验证方式`。用户不必说「记一下」。套用模式后可 `kmind_recall_feedback`。
 5. **验收知识完整性** — 整理某系统时：先 `kmind_bootstrap_preview` / `kmind bootstrap preview`（ADR-004 确定性盘点；输出 ≠ complete）→ 按 DigGroup 深挖 → capture → 必须 `kmind_coverage`；仅 `complete=true` / `claimCompleteAllowed=true` 可宣称整理完毕。断锚点文件（`broken_anchor_path`）与过期卡（`expired_asset`）否决 complete。`protocolViolation`（如 session 污染、24h 无 pack/search）须处理或明示，但不单独否决 complete。
 
 禁止：

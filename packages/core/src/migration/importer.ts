@@ -4,6 +4,7 @@ import { extract } from 'tar';
 import { KMindError } from '@kmind/shared';
 import type { Vault } from '../storage/vault.js';
 import { SqliteStore } from '../storage/sqlite-store.js';
+import { resolveVaultEmbedder } from '../embedding/resolve.js';
 import { MarkdownStore } from '../storage/markdown-store.js';
 
 export type ImportConflictPolicy = 'skip' | 'overwrite' | 'rename';
@@ -199,8 +200,13 @@ export class Importer {
   private async rebuildIndex(): Promise<void> {
     const store = new SqliteStore(this.vault.indexPath);
     await store.migrate();
-    await store.rebuildFromMarkdown(this.vault.knowledgeDir);
-    store.close();
+    try {
+      await store.rebuildFromMarkdown(this.vault.knowledgeDir, {
+        embedder: await resolveVaultEmbedder(this.vault),
+      });
+    } finally {
+      store.close();
+    }
   }
 }
 

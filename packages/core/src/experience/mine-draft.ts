@@ -85,7 +85,7 @@ async function draftWithLlm(
     '## 适用场景（触发条件：何时套用）',
     '## 适用边界（何时不能套用）',
     '## 实现方式 / ## 注意事项 / ## 红线规避',
-    '可选 ## 验证方式（指标或命令）。',
+    '必须含 ## 验证方式，写可核对的命令、指标或前后对比；禁止「待补充」。',
     '从 diff 抽象可迁移模式；禁止编造 diff 中没有的路径或符号；不确定就降低 confidence。',
   ].join('\n');
 
@@ -132,9 +132,7 @@ function draftWithRules(
   const subject = unit.subject || '代码变更经验';
   const type: KnowledgeType = /fix|bug|hotfix|revert|踩坑|panic/i.test(subject)
     ? 'pitfall'
-    : /refactor|optimi|perf|并行|parallel|清理/i.test(subject)
-      ? 'best_practice'
-      : 'problem_solution';
+    : 'best_practice';
 
   const hunks = unit.files
     .slice(0, 3)
@@ -156,7 +154,7 @@ function draftWithRules(
     scenarioHint,
     '',
     '## 适用边界',
-    '有硬数据依赖、必须保序、或下游无容量保护时，不能无上限并行；本卡由规则从 git 降级生成，确认前请对照原 diff。',
+    inferBoundaryHint(subject, paths),
     '',
     '## 实现方式',
     `来源：${unit.kind}${unit.commitSha ? ` commit \`${unit.commitSha.slice(0, 8)}\`` : ' 工作区未提交变更'}。`,
@@ -176,7 +174,7 @@ function draftWithRules(
     '禁止在未读 diff 的情况下把本卡当最终方案；禁止把密钥/凭证写进经验正文；禁止标题只写仓库/commit 流水。',
     '',
     '## 验证方式',
-    '确认前补充可核对证据（测试命令、延迟/错误率前后对比等）。',
+    '用 `git show` 或仓库内测试命令复核该 diff；没有前后对比证据时不要把本卡当已验证方案。',
   ].join('\n');
 
   return {
@@ -188,6 +186,15 @@ function draftWithRules(
     confidence: 0.58,
     decidedBy: 'rule',
   };
+}
+
+function inferBoundaryHint(subject: string, paths: string[]): string {
+  const pathHint =
+    paths.slice(0, 3).map((p) => `\`${p}\``).join('、') || '相关源码路径';
+  if (/parallel|Promise\.all|并发|并行|waterfall|串行/i.test(subject)) {
+    return '有硬数据依赖、必须保序、或下游无容量保护时，不能无上限并行。';
+  }
+  return `只在再次出现与「${subject.slice(0, 80)}」同类改动、且路径接近 ${pathHint} 时套用；一次性业务修补、生成代码和纯依赖升级不适用。规则草稿确认前须对照原 diff。`;
 }
 
 function inferScenarioHint(subject: string, paths: string[]): string {
@@ -231,14 +238,24 @@ function gateDraft(
     personalPattern: isPatternTransferableType(draft.type),
   });
   if (!quality.ok) {
-    // Soften: keep as draft with lower confidence if only length issues mid-way
-    if (draft.decidedBy === 'rule') return draft;
+    // Rule drafts that fail the write gate are dropped; LLM drafts stay with lower confidence.
+    if (draft.decidedBy === 'rule') return null;
     return {
       ...draft,
       confidence: Math.min(draft.confidence, 0.6),
     };
   }
   return draft;
+}
+
+const LOCKFILE = /(^|\/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock|Cargo\.lock|go\.sum)$/;
+
+/**
+ * Lockfile-only or empty diffs do not become experience drafts.
+ */
+export function isLowSignalMineUnit(unit: GitChangeUnit): boolean {
+  if (unit.files.length === 0) return true;
+  return unit.files.every((file) => LOCKFILE.test(file.path));
 }
 
 function extractJsonObject(raw: string): unknown {

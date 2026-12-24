@@ -7,6 +7,7 @@ import { runHealthCheck, type HealthReport } from '../health/checker.js';
 import { ingestAllSessions } from '../ingest/run-ingest.js';
 import { getPlatformDescriptor } from '../platforms/registry.js';
 import type { Vault } from '../storage/vault.js';
+import { resolveVaultEmbedder } from '../embedding/resolve.js';
 
 export interface MaintenanceDeps extends PipelineDeps {
   /** Test hook: expand descriptor session globs against this home. */
@@ -59,7 +60,10 @@ export async function runPlatformMaintenance(
   const compile = await pipeline.run({ incremental: true });
 
   const lintReport: HealthReport = await runHealthCheck(vault, deps.sqlite);
-  await deps.sqlite.rebuildFromMarkdown(vault.knowledgeDir);
+  await deps.sqlite.rebuildFromMarkdown(vault.knowledgeDir, {
+    embedder:
+      deps.embedder === undefined ? await resolveVaultEmbedder(vault) : deps.embedder,
+  });
   const assetCount = await deps.sqlite.countAssets();
 
   return {

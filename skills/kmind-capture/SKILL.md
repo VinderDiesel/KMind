@@ -23,7 +23,7 @@ description: >-
 - **功能树**：项目 vault 根目录始终维护 **`FEATURE_TREE.md`**（init / setup agent 会 ensure）。整理前对照表盘点；capture 后把行标为 `done` + 资产 id。可用 `kmind feature-tree ensure`。
 - **写代码 / 做计划前查库（场景召回）**：需求评估、架构设计、写开发计划、改模块 / 建表 / 定方案 / 多 I/O·并发·性能类实现 / 疑似踩坑 → **必须先** `kmind_pack`（可加 `kmind_search`）。查询词用**场景**（如「串行 await」「多请求并行」「扇出限流」），禁止只用仓库名；禁止盲写导致重复造轮子。
 - **命中后用法**：把模式卡的「适用场景 / 适用边界 / 实现方式 / 红线」写入方案，再按当前仓补代码锚点。
-- **定案后沉淀**：决策闭合、踩坑、可复用实践 → `kmind_capture_suggest` → `kmind_capture`（若 `capture.twoPhase=true` 则 `kmind_capture_propose` → 确认 → `kmind_capture_commit`）；用户不必说「记一下」。跨项目套路写入**个人经验**（`best_practice`/`pitfall`/`problem_solution`），正文必须含 `## 适用场景` 与 `## 适用边界`。
+- **定案后沉淀**：决策闭合、踩坑、可复用实践 → `kmind_capture_suggest` → `kmind_capture`（若 `capture.twoPhase=true` 则 `kmind_capture_propose` → 确认 → `kmind_capture_commit`）；用户不必说「记一下」。跨项目套路写入**个人经验**（`best_practice`/`pitfall`/`problem_solution`），正文必须含 `## 适用场景`、`## 适用边界` 与可核对的 `## 验证方式`。
 - **召回可证**：套用模式后打 `kmind_recall_feedback`；周期看 `kmind_recall_stats` emptyRate。
 - 知识随 git 流动；禁止把 `raw/`、`index.db`、密钥提交进共享仓。
 - 禁止把 Skills / 工具安装说明写入业务知识卡。
@@ -34,7 +34,7 @@ description: >-
 
 目标：下次同类场景做开发计划时能搜到并直接用，而不是每次重踩。
 
-1. **记**：`best_practice` / `pitfall` / `problem_solution` 强制 `## 适用场景` + `## 适用边界`（写入 `metadata.scenario`/`boundary`）；标题场景化，禁止仓库流水账。
+1. **记**：`best_practice` / `pitfall` / `problem_solution` 强制 `## 适用场景` + `## 适用边界` + 可核对 `## 验证方式`（写入 `metadata.scenario`/`boundary`）；标题场景化，禁止仓库流水账。
 2. **挖**：`kmind experience mine run` → draft；`digest` 区分可迁移 vs 一次性改动。
 3. **升**：`confirm-drafts` 缺场景节则**拒升**并返回 reasons；补全后再确认。
 4. **搜**：计划前 `kmind_pack` 用场景词（默认融合个人经验 `vault: personal`，场景如「多请求 并行 扇出」）；scenario 命中加权。

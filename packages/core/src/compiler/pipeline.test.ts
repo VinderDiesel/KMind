@@ -9,6 +9,15 @@ import { loadOntology } from '../ontology/ontology-loader.js';
 import { createPipeline } from './pipeline.js';
 
 const QUALITY_BODY = `
+## 适用场景
+手工编译 manual raw，且卡片类型是可迁移 best_practice 时。
+
+## 适用边界
+只覆盖编译质量闸；不覆盖 session raw 或 adapter 低置信草稿。
+
+## 验证方式
+运行 \`pnpm test packages/core/src/compiler/pipeline.test.ts\`，确认质量卡能编译入库。
+
 ## 实现方式
 1. 在 \`packages/core/src/compiler/pipeline.ts\` 的 \`createPipeline\` / \`isSessionCompileAllowed\` 增加 session 双闸门。
 2. 调用方执行 \`pnpm kmind compile\` 时跳过 \`sessions/\` raw；hook 同样生效。

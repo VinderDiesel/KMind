@@ -22,6 +22,9 @@ export async function cmdPack(
     maxChars?: number | string;
     includeStale?: boolean;
     asOf?: string;
+    files?: string[];
+    symbols?: string[];
+    diff?: string;
     scope?: SearchScope;
     noExperience?: boolean;
     vault?: string;
@@ -60,6 +63,9 @@ export async function cmdPack(
     ...(validMaxChars !== undefined ? { maxChars: validMaxChars } : {}),
     includeStale: options.includeStale,
     asOf: options.asOf,
+    ...(options.files?.length ? { files: options.files } : {}),
+    ...(options.symbols?.length ? { symbols: options.symbols } : {}),
+    ...(options.diff ? { diff: options.diff } : {}),
     source: 'cli',
     ...(options.scope ? { scope: options.scope } : {}),
   } as Parameters<typeof scoped.engine.pack>[0]);

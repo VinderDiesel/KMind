@@ -11,6 +11,8 @@ import { checkMissingCodeAnchors } from './rules/missing-code-anchors.js';
 import { checkSessionPollution } from './rules/session-pollution.js';
 import { checkCoverageQuality } from './rules/coverage-lint.js';
 import { checkMissingPatternScenario } from './rules/pattern-scenario.js';
+import { checkDuplicateDetails } from './rules/duplicate-details.js';
+import { checkCaseChain } from './rules/case-chain.js';
 import { checkSummaryDensity } from './rules/summary-density.js';
 import { checkStaleDependents } from './rules/stale-dependents.js';
 import { checkIncidentLessons } from './rules/incident-lessons.js';
@@ -48,6 +50,8 @@ export async function runHealthCheck(
     ...checkSessionPollution(assets),
     ...checkCoverageQuality(assets),
     ...checkMissingPatternScenario(assets),
+    ...checkDuplicateDetails(assets),
+    ...checkCaseChain(assets),
     ...checkSummaryDensity(assets),
     ...checkStaleDependents(assets, relations, new Date()),
     ...checkIncidentLessons(assets, relations),

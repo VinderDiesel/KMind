@@ -6,18 +6,24 @@ import type { FreshnessJudge } from '@kmind/freshness-judge';
 import type { Vault } from '../storage/vault.js';
 import { SqliteStore } from '../storage/sqlite-store.js';
 import { appendSearchQueryLog } from '../observability/search-query-log.js';
-import { fulltextSearch } from './fulltext.js';
-import { semanticSearch } from './semantic.js';
-import { graphNeighborhoodSearch, graphQuery } from './graph.js';
-import { hybridSearch } from './hybrid.js';
-import { scenarioMatchBoost } from '../experience/pattern-contract.js';
+import { graphQuery } from './graph.js';
+import { retrieve } from './retrieve.js';
 import type { QueryEngine, SearchQuery, SearchResult } from './types.js';
+import type { Embedder } from '../embedding/types.js';
+import { resolveVaultEmbedder } from '../embedding/resolve.js';
+import { backfillMissingVectors } from '../embedding/index-vectors.js';
+import {
+  expandWithSynonyms,
+  feedbackPrior,
+  loadCardFeedback,
+  loadRankerWeights,
+  loadSynonyms,
+} from './ranker.js';
+import type { CardPrior, ChannelWeights } from './retrieve.js';
 import { getProblemStatus } from './problem-status.js';
 import { inferCodeRootFromVault } from './anchor-fs.js';
 import { assessCoverageWithProtocol } from './coverage-with-protocol.js';
 import { buildContextPack } from './context-pack.js';
-import { applyReadFreshness } from '../lifecycle/apply-freshness.js';
-import { omitPendingMineDrafts } from '../experience/auto-review.js';
 import {
   isCurrentView,
   isVisibleAt,
@@ -28,6 +34,54 @@ import { loadFreshnessRuntime } from '../lifecycle/freshness-runtime.js';
 export interface QueryEngineOptions {
   /** `null` skips artifact loading. Omit to load when weights exist. */
   judge?: FreshnessJudge | null;
+  /** `null` disables dense recall. Omit to use `config.embedding`. */
+  embedder?: Embedder | null;
+}
+
+/**
+ * Resolves the vault embedder once and keeps vectors in step with the
+ * index: local embedders backfill missing vectors on first query; remote
+ * ones only report a `vectors_incomplete` hint (no surprise network cost).
+ */
+function createVectorGuard(
+  vault: Vault,
+  store: SqliteStore,
+  injected: Embedder | null | undefined,
+) {
+  let embedderPromise: Promise<Embedder | null> | null = null;
+  let checkedVersion: string | null = null;
+  let lastHint: string | null = null;
+  const embedder = (): Promise<Embedder | null> => {
+    if (injected !== undefined) return Promise.resolve(injected);
+    embedderPromise ??= resolveVaultEmbedder(vault);
+    return embedderPromise;
+  };
+  return {
+    embedder,
+    async ensure(): Promise<{ embedder: Embedder | null; hints: string[] }> {
+      const e = await embedder();
+      if (!e) return { embedder: null, hints: [] };
+      const version = store.dataVersion();
+      if (checkedVersion === version) {
+        return { embedder: e, hints: lastHint ? [lastHint] : [] };
+      }
+      lastHint = null;
+      try {
+        if (e.local) {
+          await backfillMissingVectors(store, e);
+        } else {
+          const cov = await store.vectorCoverage(e.id);
+          if (cov.embedded < cov.assets) {
+            lastHint = `vectors_incomplete:${cov.embedded}/${cov.assets} — run kmind reindex to embed with ${e.id}`;
+          }
+        }
+      } catch {
+        lastHint = 'vectors_backfill_failed — semantic recall may be partial';
+      }
+      checkedVersion = store.dataVersion();
+      return { embedder: e, hints: lastHint ? [lastHint] : [] };
+    },
+  };
 }
 
 /**
@@ -68,6 +122,25 @@ export function createQueryEngine(
   options?: QueryEngineOptions,
 ): QueryEngine {
   const store = existingStore ?? new SqliteStore(vault.indexPath);
+  const vectors = createVectorGuard(vault, store, options?.embedder);
+  let learnedAt = 0;
+  let learned: {
+    weights: Partial<ChannelWeights> | null;
+    synonyms: Record<string, string[]>;
+    prior: CardPrior;
+  } | null = null;
+  const packCache = new Map<string, { version: string; pack: Awaited<ReturnType<typeof buildContextPack>> }>();
+  const learnedRanking = async () => {
+    if (learned && Date.now() - learnedAt < 15_000) return learned;
+    const [weights, synonyms, feedback] = await Promise.all([
+      loadRankerWeights(vault.root),
+      loadSynonyms(vault.root),
+      loadCardFeedback(vault.auditDir).catch(() => new Map()),
+    ]);
+    learned = { weights, synonyms, prior: feedbackPrior(feedback) };
+    learnedAt = Date.now();
+    return learned;
+  };
   return {
     async search(q: SearchQuery): Promise<SearchResult[]> {
       const started = Date.now();
@@ -97,40 +170,20 @@ export function createQueryEngine(
             return results;
           }
         }
-        const fetchLimit = Math.min(40, Math.max(limit, limit * 4));
-        const [fulltext, semantic] = await Promise.all([
-          fulltextSearch(store, { ...q, limit: fetchLimit }),
-          semanticSearch(store, { ...q, limit: fetchLimit }),
-        ]);
-        const seedIds = fulltext.slice(0, 3).map((r) => r.asset.id);
-        const graph = await graphNeighborhoodSearch(store, seedIds, 1);
-        const fused = hybridSearch({ fulltext, semantic, graph })
-          .map((r) => {
-            let score = r.score;
-            if (r.asset.source.terminal === 'manual') {
-              score *= 1.35;
-            }
-            if (r.asset.source.rawPath.startsWith('sessions/')) {
-              score *= 0.55;
-            }
-            if (q.query) {
-              score *= scenarioMatchBoost(q.query, r.asset);
-            }
-            return { ...r, score };
-          })
-          .sort((a, b) => b.score - a.score);
-        results = omitPendingMineDrafts(
-          await applyReadFreshness(store, fused, {
-            now,
-            asOf: q.asOf,
-            includeStale: q.includeStale,
-            explicitStatus: Boolean(q.status),
-            filterStale: runtime.filterStale,
-            judge,
-            modelConfidence: runtime.modelConfidence,
-          }),
-          q.status,
-        ).slice(0, limit);
+        const { embedder } = await vectors.ensure();
+        const ranking = await learnedRanking();
+        const retrieved = await retrieve(store, {
+          ...q,
+          limit,
+          embedder,
+          filterStale: runtime.filterStale,
+          judge,
+          modelConfidence: runtime.modelConfidence,
+          ...(ranking.weights ? { weights: ranking.weights } : {}),
+          extraTerms: expandWithSynonyms(trimmed, ranking.synonyms),
+          priors: [ranking.prior],
+        });
+        results = retrieved.hits;
         return results;
       } finally {
         if (q.auditLog !== false) {
@@ -161,12 +214,8 @@ export function createQueryEngine(
 
     async related(id: string, depth = 1): Promise<KnowledgeAsset[]> {
       const ids = await store.getRelated(id, Math.min(depth, 5));
-      const assets: KnowledgeAsset[] = [];
-      for (const rid of ids) {
-        const a = await store.getAsset(rid);
-        if (a) assets.push(a);
-      }
-      return assets;
+      const byId = await store.getAssets(ids);
+      return ids.map((rid) => byId.get(rid)).filter((a): a is KnowledgeAsset => Boolean(a));
     },
 
     async graphQuery(cypherLike: string): Promise<unknown[]> {
@@ -174,12 +223,17 @@ export function createQueryEngine(
     },
 
     async status(): Promise<Record<string, unknown>> {
+      const embedder = await vectors.embedder();
+      const coverage = embedder ? await store.vectorCoverage(embedder.id) : null;
       return {
         vaultPath: vault.root,
         assetCount: await store.countAssets(),
         lastCompileAt: await store.getLastCompileTime(),
         compileState: await store.getCompileState(),
         channels: await probeChannels(vault.root),
+        vectors: embedder
+          ? { model: embedder.id, local: embedder.local, ...coverage }
+          : { model: null, disabled: true },
       };
     },
 
@@ -224,7 +278,43 @@ export function createQueryEngine(
           codeRoot: opts.codeRoot ?? inferCodeRootFromVault(vault.root),
         };
       }
-      const pack = await buildContextPack(store, packOpts);
+      const { embedder, hints: vectorHints } = await vectors.ensure();
+      const ranking = await learnedRanking();
+      const cacheKey = JSON.stringify({
+        id: opts.id,
+        query: opts.query,
+        project: opts.project,
+        type: opts.type,
+        detail: opts.detail,
+        maxChars: opts.maxChars,
+        files: opts.files,
+        symbols: opts.symbols,
+        excludeIds: opts.excludeIds,
+        asOf: opts.asOf,
+      });
+      const version = store.dataVersion();
+      const cached = packCache.get(cacheKey);
+      const cacheHit = Boolean(cached && cached.version === version);
+      const pack = cacheHit
+        ? structuredClone(cached!.pack)
+        : await buildContextPack(store, {
+            ...packOpts,
+            embedder: opts.embedder !== undefined ? opts.embedder : embedder,
+            extraHints: [...(opts.extraHints ?? []), ...vectorHints],
+            weights: opts.weights ?? ranking.weights ?? undefined,
+            extraTerms: [
+              ...(opts.extraTerms ?? []),
+              ...expandWithSynonyms(opts.query ?? '', ranking.synonyms),
+            ],
+            priors: [...(opts.priors ?? []), ranking.prior],
+          });
+      if (!cacheHit) {
+        if (packCache.size >= 64) {
+          const first = packCache.keys().next().value;
+          if (first !== undefined) packCache.delete(first);
+        }
+        packCache.set(cacheKey, { version: store.dataVersion(), pack });
+      }
       const queryEcho = (opts.query ?? opts.id ?? pack.query ?? '').trim();
       const topHits = [
         ...(pack.focus

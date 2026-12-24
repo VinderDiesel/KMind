@@ -13,18 +13,19 @@ import type { FreshnessJudge } from '@kmind/freshness-judge';
 import { extractCodeAnchors, readCodeAnchors } from '../compiler/code-anchors.js';
 import type { SqliteStore } from '../storage/sqlite-store.js';
 import { buildEgoGraph } from './ego.js';
-import { hybridSearch } from './hybrid.js';
-import { fulltextSearch } from './fulltext.js';
-import { semanticSearch } from './semantic.js';
-import { graphNeighborhoodSearch } from './graph.js';
 import { getProblemStatus } from './problem-status.js';
 import type { SearchQuery } from './types.js';
-import { applyReadFreshness } from '../lifecycle/apply-freshness.js';
+import { retrieve, type ChannelWeights } from './retrieve.js';
+import { routeScenario } from './scenario-router.js';
+import { buildFacets } from './facets.js';
 import {
-  isPendingMineDraft,
-  omitPendingMineDrafts,
-} from '../experience/auto-review.js';
-import { scenarioMatchBoost } from '../experience/pattern-contract.js';
+  anchorChannel,
+  expandSymbolsWithCallers,
+  filterByApplicability,
+  normalizeCodeContext,
+} from './code-context.js';
+import type { Embedder } from '../embedding/types.js';
+import { isPendingMineDraft } from '../experience/auto-review.js';
 import { isCurrentView, isVisibleAt, parseAsOf } from '../lifecycle/freshness.js';
 import { loadFeatureTreeTextFromPath } from '../bootstrap/feature-tree-sync.js';
 import { enforcePackBudget } from './pack-budget.js';
@@ -79,6 +80,24 @@ export interface BuildContextPackOptions {
    * Used by empty-pack `feature_tree_gap` rescue guidance (P0-4).
    */
   featureTreePath?: string;
+  /** Repo-relative files the task touches; seeds the anchor channel. */
+  files?: string[];
+  /** Symbols the task touches. */
+  symbols?: string[];
+  /** Unified diff; touched paths are added to `files`. */
+  diff?: string;
+  /** Dense recall model. `null` disables it; omit for the offline default. */
+  embedder?: Embedder | null;
+  /** RRF channel weight overrides (eval / LTR). */
+  weights?: Partial<ChannelWeights>;
+  /** Extra FTS terms (synonyms). */
+  extraTerms?: string[];
+  /** Extra multiplicative priors (applied-rate, …). */
+  priors?: Array<(asset: KnowledgeAsset) => number>;
+  /** Card ids already injected this session; dropped before focus selection. */
+  excludeIds?: string[];
+  /** Hints prepended by the caller (e.g. vector coverage). */
+  extraHints?: string[];
 }
 
 const ID_RE = KnowledgeAssetIdPattern;
@@ -103,10 +122,12 @@ export async function buildContextPack(
   const neighborCap = Math.max(4, options.neighborCap ?? 24);
   const altLimit = Math.max(0, options.alternativeLimit ?? 5);
 
-  const hints: string[] = [];
+  const hints: string[] = [...(options.extraHints ?? [])];
   let focusAsset: KnowledgeAsset | null = null;
   let queryEcho: string | undefined;
   const alternatives: ContextPack['alternatives'] = [];
+  let facetHits: Awaited<ReturnType<typeof retrieve>>['hits'] = [];
+  let codeContext: { files: string[]; symbols: string[] } | undefined;
 
   const id = options.id?.trim();
   const query = options.query?.trim() ?? '';
@@ -132,22 +153,65 @@ export async function buildContextPack(
         featureTreePath: options.featureTreePath,
       });
     }
-  } else if (query) {
-    queryEcho = query;
-    const hits = await runHybrid(store, {
-      query,
+  } else if (
+    query ||
+    (options.files?.length ?? 0) > 0 ||
+    (options.symbols?.length ?? 0) > 0 ||
+    Boolean(options.diff?.trim())
+  ) {
+    const code = normalizeCodeContext({
+      files: options.files,
+      symbols: options.symbols,
+      diff: options.diff,
+    });
+    let client = options.codegraphClient;
+    if (!client && options.codeRoot && options.codegraphEnabled !== false && code.symbols.length > 0) {
+      const { createCliCodegraphClient } = await import('../codegraph/cli-client.js');
+      client = createCliCodegraphClient({
+        command: options.codegraphCommand,
+        timeoutMs: options.codegraphTimeoutMs,
+      });
+    }
+    const expanded = await expandSymbolsWithCallers(code, client, options.codeRoot);
+    if (expanded.hint) hints.push(expanded.hint);
+    codeContext = expanded.ctx;
+    if (!query) {
+      queryEcho = [...codeContext.symbols, ...codeContext.files.map((f) => f.split('/').pop() ?? f)]
+        .filter(Boolean)
+        .join(' ');
+    } else {
+      queryEcho = query;
+    }
+    const retrieved = await retrieve(store, {
+      query: queryEcho || query,
       project: options.project,
       type: options.type,
-      limit: Math.max(altLimit + 1, 6),
+      limit: Math.max(altLimit + 1, 16),
       includeStale: options.includeStale,
       asOf: options.asOf,
       filterStale: options.filterStale,
       judge: options.judge,
       modelConfidence: options.modelConfidence,
+      embedder: options.embedder,
+      weights: options.weights,
+      extraTerms: options.extraTerms,
+      priors: options.priors,
+      excludeIds: options.excludeIds,
+      files: codeContext.files,
+      extraChannels:
+        codeContext.files.length + codeContext.symbols.length > 0
+          ? [anchorChannel(codeContext)]
+          : undefined,
     });
+    hints.push(...retrieved.hints);
+    const applicable = filterByApplicability(retrieved.hits, codeContext.files);
+    if (applicable.dropped > 0) {
+      hints.push(`applicability_filtered:${applicable.dropped}`);
+    }
+    const hits = applicable.hits;
     if (hits.length === 0) {
       return await emptyPack(
-        query,
+        queryEcho,
         ['当前视图无有效知识卡 — 可传 includeStale 或 asOf，或先 capture'],
         {
           maxChars: options.maxChars,
@@ -158,6 +222,7 @@ export async function buildContextPack(
       );
     }
     focusAsset = hits[0]!.asset;
+    facetHits = hits;
     for (const h of hits.slice(1, altLimit + 1)) {
       alternatives.push({
         id: h.asset.id,
@@ -272,9 +337,10 @@ export async function buildContextPack(
     options,
   );
   const related: PackAssetBrief[] = [];
+  const relatedAssets = await store.getAssets([...visibleRelated]);
   for (const rid of relatedIds.slice(0, 12)) {
     if (rid === focusAsset.id || !visibleRelated.has(rid)) continue;
-    const a = await store.getAsset(rid);
+    const a = relatedAssets.get(rid);
     if (a)
       related.push(
         toBrief(a, Math.min(bodyMax, 600), {
@@ -319,12 +385,41 @@ export async function buildContextPack(
     hints,
   );
 
+  const route = queryEcho ? routeScenario(queryEcho) : null;
+  const facets =
+    route && facetHits.length > 0 && !options.type
+      ? await buildFacets(store, facetHits, {
+          types: route.types,
+          focusId: focusAsset.id,
+          query: queryEcho ?? '',
+          includeSections: detail !== 'brief',
+        })
+      : [];
+  if (queryEcho && detail !== 'brief') {
+    const focusSections = await store.chunkMatches(queryEcho, {
+      limit: 2,
+      assetIds: [focusAsset.id],
+    });
+    if (focusSections.length > 0) {
+      focus.matchedSections = focusSections.map((s) => ({
+        heading: s.heading,
+        excerpt: s.text.replace(/\s+/g, ' ').trim().slice(0, 220),
+      }));
+    }
+  }
+  if (route) hints.push(`intent:${route.intent}`);
+
   const pack = enforcePackBudget(
     ContextPackSchema.parse({
       version: CONTEXT_PACK_VERSION,
       detail,
       ...(nextQueries && nextQueries.length > 0 ? { nextQueries } : {}),
       query: queryEcho,
+      ...(route ? { intent: route.intent } : {}),
+      ...(codeContext && (codeContext.files.length > 0 || codeContext.symbols.length > 0)
+        ? { codeContext }
+        : {}),
+      ...(facets.length > 0 ? { facets } : {}),
       focus,
       alternatives,
       neighborhood,
@@ -553,8 +648,9 @@ async function collectStaleCitations(
   const superseded = await store.listSupersededIds([...ids], asOf);
   const nowMs = Date.now();
   const stale: string[] = [];
+  const byId = await store.getAssets([...ids]);
   for (const id of ids) {
-    const a = await store.getAsset(id);
+    const a = byId.get(id);
     if (!a) continue;
     const expired = a.expiresAt ? Date.parse(a.expiresAt) < nowMs : false;
     const isStale =
@@ -634,49 +730,6 @@ function needsAnchors(type: string): boolean {
   );
 }
 
-async function runHybrid(
-  store: SqliteStore,
-  q: SearchQuery & {
-    filterStale?: boolean;
-    modelConfidence?: number;
-  },
-) {
-  const limit = q.limit ?? 10;
-  const fetchLimit = Math.min(40, Math.max(limit, limit * 4));
-  const [fulltext, semantic] = await Promise.all([
-    fulltextSearch(store, { ...q, limit: fetchLimit }),
-    semanticSearch(store, { ...q, limit: fetchLimit }),
-  ]);
-  const seedIds = fulltext.slice(0, 3).map((r) => r.asset.id);
-  const graph = await graphNeighborhoodSearch(store, seedIds, 1);
-  const fused = hybridSearch({ fulltext, semantic, graph })
-    .map((r) => {
-      let score = r.score;
-      if (r.asset.source.terminal === 'manual') {
-        score *= 1.35;
-      }
-      if (r.asset.source.rawPath.startsWith('sessions/')) {
-        score *= 0.55;
-      }
-      // Prefer scenario-indexed personal patterns when query matches 适用场景.
-      if (q.query) {
-        score *= scenarioMatchBoost(q.query, r.asset);
-      }
-      return { ...r, score };
-    })
-    .sort((a, b) => b.score - a.score);
-  return omitPendingMineDrafts(
-    await applyReadFreshness(store, fused, {
-      asOf: q.asOf,
-      includeStale: q.includeStale,
-      filterStale: q.filterStale,
-      judge: q.judge,
-      modelConfidence: q.modelConfidence,
-    }),
-    q.status,
-  ).slice(0, limit);
-}
-
 async function visibleIdSet(
   store: SqliteStore,
   ids: string[],
@@ -692,8 +745,9 @@ async function visibleIdSet(
     ? new Set<string>()
     : await store.listSupersededIds(ids, asOf);
   const kept = new Set<string>();
+  const byId = await store.getAssets(ids);
   for (const id of ids) {
-    const asset = await store.getAsset(id);
+    const asset = byId.get(id);
     if (!asset) continue;
     if (isPendingMineDraft(asset)) continue;
     if (bypassFreshness) {

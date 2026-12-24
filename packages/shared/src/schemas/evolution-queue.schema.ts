@@ -8,6 +8,8 @@ export const EvolutionTodoSourceEnum = z.enum([
   'feedback',
   /** Dead code anchors discovered by coverage/pack (P1-5 repair queue). */
   'anchor',
+  /** Content completeness / usefulness gaps (diagnosis only). */
+  'content',
 ]);
 export type EvolutionTodoSource = z.infer<typeof EvolutionTodoSourceEnum>;
 
@@ -31,6 +33,19 @@ export const EvolutionTodoSchema = z.object({
   digTaskId: z.string().optional(),
   /** DigGroup label when source=bootstrap. */
   groupLabel: z.string().optional(),
+  /** Read-only rewrite instructions when source=content. */
+  rewritePacket: z
+    .object({
+      kind: z.string().min(1),
+      assetId: z.string().optional(),
+      missing: z.array(z.string()),
+      suggestedLinks: z.array(
+        z.object({ id: z.string(), relation: z.string() }),
+      ),
+      evidenceRule: z.string(),
+      nextAction: z.string(),
+    })
+    .optional(),
   status: EvolutionTodoStatusEnum.default('open'),
   updatedAt: z.string().datetime(),
 });

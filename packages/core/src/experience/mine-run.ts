@@ -24,7 +24,12 @@ import {
   lookbackSinceIso,
   saveExperienceMineCursor,
 } from './mine-cursor.js';
-import { draftFromGitChangeUnit, type MineDraftCard } from './mine-draft.js';
+import {
+  draftFromGitChangeUnit,
+  isLowSignalMineUnit,
+  type MineDraftCard,
+} from './mine-draft.js';
+import { findNearDuplicate } from '../query/content-inventory.js';
 import { reviewMinedDraft } from './auto-review.js';
 import { capturePersonalExperience } from './capture.js';
 import { ensureLanguageIndustry } from './taxonomy.js';
@@ -237,6 +242,10 @@ export async function runExperienceMine(
         skipped += 1;
         continue;
       }
+      if (isLowSignalMineUnit(unit)) {
+        skipped += 1;
+        continue;
+      }
 
       const draft = await draftFromGitChangeUnit(unit, {
         llm,
@@ -249,6 +258,21 @@ export async function runExperienceMine(
       }
       if (draft.decidedBy === 'llm') llmUsed = true;
       if (draft.decidedBy === 'rule') llmFallback = true;
+
+      const peers = await deps.store.queryAssets({
+        project: PERSONAL_EXPERIENCE_PROJECT,
+        limit: 200,
+      });
+      if (
+        findNearDuplicate(peers, {
+          title: draft.title,
+          body: draft.content,
+          project: PERSONAL_EXPERIENCE_PROJECT,
+        })
+      ) {
+        skipped += 1;
+        continue;
+      }
 
       const review = await reviewMinedDraft({
         draft,

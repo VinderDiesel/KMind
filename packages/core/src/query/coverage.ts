@@ -41,7 +41,14 @@ export type CoverageIssueCode =
   | 'thin_topic'
   | 'type_mono'
   | 'type_homogeneous'
-  | 'bootstrap_done_without_hub';
+  | 'bootstrap_done_without_hub'
+  | 'contract_gap'
+  | 'duplicate_gap'
+  | 'case_gap'
+  | 'unlinked_detail'
+  | 'answer_gap'
+  | 'feature_tree_todo'
+  | 'unapplied_gap';
 
 /** Detail types that break an all-architecture mono cluster. */
 const NON_ARCHITECTURE_TYPES: ReadonlySet<KnowledgeType> = new Set([

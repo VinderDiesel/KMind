@@ -3,6 +3,7 @@ import {
   assertProjectRecallGate,
   assessCaptureQuality,
   assessOverviewChildrenDepth,
+  collectWriteConflicts,
   assessProjectCoverage,
   attachProtocolToCoverage,
   BlobStore,
@@ -154,6 +155,14 @@ export async function cmdCapture(
       : {}),
   });
   const gateReasons = [...quality.reasons];
+  gateReasons.push(
+    ...(await collectWriteConflicts(ctx.store, peers, {
+      title: title ?? '',
+      body: content,
+      project,
+      links,
+    })),
+  );
   if (isOverviewTitle(title) && related && related.length > 0) {
     const resolved = new Map(peers.map((p) => [p.id, p] as const));
     for (const id of related) {

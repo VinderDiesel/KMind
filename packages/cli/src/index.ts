@@ -14,6 +14,11 @@ import { cmdFeatureTreeEnsure } from './commands/feature-tree-cmd.js';
 import { cmdCompile } from './commands/compile.js';
 import { cmdSearch } from './commands/search.js';
 import { cmdPack } from './commands/pack.js';
+
+/** Commander repeatable option collector. */
+function collect(value: string, previous: string[]): string[] {
+  return [...previous, value];
+}
 import { cmdSuggestCapture } from './commands/suggest-capture.js';
 import { cmdCapture } from './commands/capture.js';
 import {
@@ -36,14 +41,16 @@ import { cmdSetupAgent } from './commands/setup-agent.js';
 import { cmdSkillsInstall, cmdSkillsList } from './commands/skills.js';
 import { cmdHook } from './commands/hook.js';
 import { cmdReindex } from './commands/reindex.js';
+import { cmdRankerSynonyms, cmdRankerTrain } from './commands/ranker.js';
 import { cmdUi } from './commands/ui.js';
 import { cmdPurgeSessions } from './commands/purge-sessions.js';
 import { cmdExpiry } from './commands/expiry.js';
 import { cmdCoverage } from './commands/coverage.js';
+import { cmdInventory } from './commands/inventory.js';
 import { cmdRecallStats } from './commands/recall-stats.js';
 import { cmdDoctor } from './commands/doctor.js';
 import { cmdRecallFeedback } from './commands/recall-feedback.js';
-import { cmdEvalRun } from './commands/eval.js';
+import { cmdEvalContent, cmdEvalRun } from './commands/eval.js';
 import {
   cmdBootstrapApplyTree,
   cmdBootstrapDelegate,
@@ -87,6 +94,7 @@ import { cmdIngest } from './commands/ingest.js';
 import { cmdTraceDsh } from './commands/trace-dsh.js';
 import {
   cmdEvolutionAck,
+  cmdEvolutionPacket,
   cmdEvolutionScan,
   cmdEvolutionStatus,
 } from './commands/evolution.js';
@@ -601,6 +609,9 @@ program
   )
   .option('--include-stale', 'Keep stale cards when resolving by query')
   .option('--as-of <iso>', 'Historical view at an ISO datetime')
+  .option('--file <path>', 'Repo file the task touches (repeatable)', collect, [])
+  .option('--symbol <name>', 'Symbol the task touches (repeatable)', collect, [])
+  .option('--diff <text>', 'Unified diff; touched paths seed anchor recall')
   .action(async (query, cmdOpts) => {
     const opts = program.opts<{ json?: boolean; vault?: string }>();
     try {
@@ -616,6 +627,9 @@ program
         maxChars: cmdOpts.maxChars,
         includeStale: Boolean(cmdOpts.includeStale),
         asOf: cmdOpts.asOf,
+        files: cmdOpts.file,
+        symbols: cmdOpts.symbol,
+        diff: cmdOpts.diff,
         scope: cmdOpts.scope,
         noExperience: Boolean(cmdOpts.noExperience),
         vault: opts.vault,
@@ -848,7 +862,7 @@ for (const name of ['coverage', 'quality'] as const) {
     .command(name)
     .description(
       name === 'quality'
-        ? 'Three-dimension knowledge quality (coverage/content/diversity scores); same as coverage + quality block'
+        ? 'Knowledge quality scores (coverage/content/diversity/answerability/usefulness); same as coverage + quality block'
         : 'Assess whether a project/topic is dug deep (not catalog-only). Do not claim complete unless complete=true',
     )
     .requiredOption('--project <name>', 'Project scope')
@@ -869,6 +883,23 @@ for (const name of ['coverage', 'quality'] as const) {
       }
     });
 }
+
+program
+  .command('inventory')
+  .description(
+    'Read-only content inventory: contract gaps, duplicates, case breaks, feature-tree questions',
+  )
+  .requiredOption('--project <name>', 'Project scope')
+  .action(async (cmdOpts: { project: string }) => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      const ctx = await withVaultOrPrompt(opts);
+      await cmdInventory(ctx, { project: cmdOpts.project });
+      ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
 
 program
   .command('recall-stats')
@@ -1079,12 +1110,42 @@ program
 
 program
   .command('reindex')
-  .description('Rebuild SQLite index from Markdown')
+  .description('Rebuild SQLite index from Markdown (re-embeds changed cards)')
+  .option('--no-vectors', 'skip the vector step (lexical index only)')
+  .action(async (cmdOpts: { vectors?: boolean }) => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      const ctx = await withVaultOrPrompt(opts);
+      await cmdReindex(ctx, { noVectors: cmdOpts.vectors === false });
+      ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
+
+const ranker = program.command('ranker').description('Offline ranking weights and query-log synonyms');
+ranker
+  .command('train')
+  .description('Train channel weights; writes ranker.json only if held-out MRR does not drop')
+  .requiredOption('--suite <path>', 'Eval suite JSON')
+  .action(async (cmdOpts: { suite: string }) => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      const ctx = await withVaultOrPrompt(opts);
+      await cmdRankerTrain(ctx, cmdOpts.suite);
+      ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
+ranker
+  .command('synonyms')
+  .description('Mine query-log synonyms into synonyms.json')
   .action(async () => {
     const opts = program.opts<{ json?: boolean; vault?: string }>();
     try {
       const ctx = await withVaultOrPrompt(opts);
-      await cmdReindex(ctx);
+      await cmdRankerSynonyms(ctx);
       ctx.store.close();
     } catch (err) {
       fail(err, opts.json);
@@ -1422,6 +1483,21 @@ evolution
         all: Boolean(cmdOpts.all),
         limit: Number(cmdOpts.limit),
       });
+      ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
+
+evolution
+  .command('packet')
+  .description('Show the read-only rewrite packet for a content todo')
+  .argument('<id>', 'Todo id from evolution status')
+  .action(async (id: string) => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      const ctx = await withVaultOrPrompt(opts);
+      await cmdEvolutionPacket(ctx, id);
       ctx.store.close();
     } catch (err) {
       fail(err, opts.json);
@@ -1902,11 +1978,12 @@ program
   .command('hook')
   .description('Lifecycle hook entrypoint')
   .argument('<event>', 'Hook event name')
-  .action(async (event) => {
+  .option('--query <text>', 'Scenario query for hook prompt-context')
+  .action(async (event, cmdOpts: { query?: string }) => {
     const opts = program.opts<{ json?: boolean; vault?: string }>();
     try {
       const ctx = await withVaultOrPrompt(opts);
-      await cmdHook(ctx, event);
+      await cmdHook(ctx, event, cmdOpts.query);
       ctx.store.close();
     } catch (err) {
       fail(err, opts.json);
@@ -2389,6 +2466,21 @@ function parseOrganizeInitMode(
 const evalCmd = program
   .command('eval')
   .description('Task-level evaluation suite (time-split views + ablations)');
+
+evalCmd
+  .command('content')
+  .description('Score FEATURE_TREE questions, contract pass rate, and case closure')
+  .requiredOption('--project <name>', 'Project scope')
+  .action(async (cmdOpts: { project: string }) => {
+    const opts = program.opts<{ json?: boolean; vault?: string }>();
+    try {
+      const ctx = await withVaultOrPrompt(opts);
+      await cmdEvalContent(ctx, { project: cmdOpts.project });
+      ctx.store.close();
+    } catch (err) {
+      fail(err, opts.json);
+    }
+  });
 
 evalCmd
   .command('run')

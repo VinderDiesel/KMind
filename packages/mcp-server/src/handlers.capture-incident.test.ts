@@ -74,7 +74,16 @@ describe('kmind_capture incidentIds', () => {
       await handleToolCall(
         'kmind_capture',
         {
-          content: QUALITY_BODY,
+          content: `${QUALITY_BODY}
+## 适用场景
+事件复盘后要把可复用教训挂到 incident 卡时。
+
+## 适用边界
+只覆盖 incidentIds 去重挂图；事件时间线仍留在 incident 卡。
+
+## 验证方式
+运行 MCP incident 测试，确认 pitfall links 含 derives_from。
+`,
           project: 'demo',
           type: 'pitfall',
           title: '预算裁剪经验卡',

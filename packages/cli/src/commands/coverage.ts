@@ -37,7 +37,7 @@ export async function cmdCoverage(
   );
   const q = report.quality;
   process.stdout.write(
-    `quality: coverage=${q.coverage.score} content=${q.content.score} diversity=${q.diversity.score}\n`,
+    `quality: coverage=${q.coverage.score} content=${q.content.score} diversity=${q.diversity.score} answerability=${q.answerability.score} usefulness=${q.usefulness.score}\n`,
   );
   process.stdout.write(
     `metrics: hubs=${q.coverage.metrics.hubCount} details=${q.coverage.metrics.detailCount} orphans=${q.coverage.metrics.orphanCount} types=${JSON.stringify(q.diversity.histogram)}\n`,

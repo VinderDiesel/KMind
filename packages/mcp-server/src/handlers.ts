@@ -16,6 +16,7 @@ import {
   sanitizeTitle,
   assertProjectRecallGate,
   assessCaptureQuality,
+  collectWriteConflicts,
   assessProjectCoverage,
   assessOverviewChildrenDepth,
   attachProtocolToCoverage,
@@ -615,10 +616,17 @@ async function dispatch(
         typeof args.query === 'string' && args.query.trim()
           ? args.query.trim()
           : undefined;
-      if (!id && !query) {
+      const files = readStringList(args.files, 20);
+      const symbols = readStringList(args.symbols, 20);
+      const diff =
+        typeof args.diff === 'string' && args.diff.trim()
+          ? args.diff.slice(0, 20_000)
+          : undefined;
+      const excludeIds = readStringList(args.excludeIds, 40);
+      if (!id && !query && files.length === 0 && symbols.length === 0 && !diff) {
         return {
           error: 'id_or_query_required',
-          suggestion: 'Pass id (k-…) or query for Context Pack',
+          suggestion: 'Pass id (k-…), query, files, symbols, or diff for Context Pack',
         };
       }
       const depth = Number(args.depth ?? 1);
@@ -664,6 +672,10 @@ async function dispatch(
         ...(validMaxChars !== undefined ? { maxChars: validMaxChars } : {}),
         includeStale,
         asOf,
+        ...(files.length ? { files } : {}),
+        ...(symbols.length ? { symbols } : {}),
+        ...(diff ? { diff } : {}),
+        ...(excludeIds.length ? { excludeIds } : {}),
         source: 'mcp',
         ...(scopeArg ? { scope: scopeArg } : {}),
       } as Parameters<typeof ctx.engine.pack>[0]);
@@ -683,6 +695,18 @@ async function dispatch(
         await runEvolutionScan(ctx.vault, ctx.store);
       }
       const queue = await loadEvolutionQueue(ctx.vault);
+      if (typeof args.packetId === 'string' && args.packetId.trim()) {
+        const item = queue.items.find((i) => i.id === args.packetId);
+        if (!item?.rewritePacket) {
+          return { error: 'packet_not_found', packetId: args.packetId };
+        }
+        return {
+          id: item.id,
+          code: item.code,
+          message: item.message,
+          rewritePacket: item.rewritePacket,
+        };
+      }
       const includeClosed = args.includeClosed === true;
       const limit = Math.min(200, Math.max(1, Number(args.limit ?? 50)));
       const project =
@@ -1056,7 +1080,13 @@ async function dispatch(
           (id: string) => resolved.get(id),
         );
       }
-      if (!quality.ok || !overviewChildGate.ok) {
+      const conflicts = await collectWriteConflicts(ctx.store, peers, {
+        title,
+        body: content,
+        project,
+        links,
+      });
+      if (!quality.ok || !overviewChildGate.ok || conflicts.length > 0) {
         const suggestReport = await buildCaptureSuggestions(
           {
             content,
@@ -1091,7 +1121,11 @@ async function dispatch(
           type,
           incremental,
           hubIds,
-          reasons: [...quality.reasons, ...overviewChildGate.reasons],
+          reasons: [
+            ...quality.reasons,
+            ...overviewChildGate.reasons,
+            ...conflicts,
+          ],
           hints: quality.hints,
           suggestions: suggestReport.suggestions,
           proposedCapture: suggestReport.proposedCapture,
@@ -1468,6 +1502,19 @@ function parseConflict(raw: unknown): ImportConflictPolicy {
   const v = String(raw ?? 'skip');
   if (v === 'skip' || v === 'overwrite' || v === 'rename') return v;
   return 'skip';
+}
+
+/** Bounded string list from MCP args; non-strings and overflow are dropped. */
+function readStringList(value: unknown, max: number): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim().slice(0, 400);
+    if (trimmed && !out.includes(trimmed)) out.push(trimmed);
+    if (out.length >= max) break;
+  }
+  return out;
 }
 
 function readAsOf(

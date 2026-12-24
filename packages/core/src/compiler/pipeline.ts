@@ -18,7 +18,14 @@ import {
   parseKnowledgeIdSeq,
 } from './graph-builder.js';
 
-import { LocalEmbedder, type Embedder } from './embedder.js';
+import type { Embedder } from './embedder.js';
+import { createEmbedder } from '../embedding/resolve.js';
+import { indexAssetVectors } from '../embedding/index-vectors.js';
+import { collectWriteConflicts } from './write-value.js';
+import {
+  isPatternTransferableType,
+  patternMetadataFromContent,
+} from '../experience/pattern-contract.js';
 import type { OntologyRegistry } from '../ontology/ontology-registry.js';
 import type { OntologyEvolver } from '../ontology/ontology-evolver.js';
 import type { AssetTypeRegistry } from '../asset-types/registry.js';
@@ -70,7 +77,8 @@ export interface PipelineDeps {
   /** ADR-001 asset type registry (templates / gates / classifyPatterns). */
   assetTypes?: AssetTypeRegistry;
   classifier?: Classifier;
-  embedder?: Embedder;
+  /** Omit to use `config.embedding`; `null` skips the vector step. */
+  embedder?: Embedder | null;
   /** Test hook: expand descriptor session globs against this home. */
   homedir?: string;
 }
@@ -129,10 +137,13 @@ class PipelineImpl implements CompilePipeline {
       this.deps.classifier ?? new HeuristicClassifier(assetTypes);
     const mapper = new OntologyMapper(this.deps.registry, this.deps.evolver);
     const graph = new GraphBuilder(this.deps.sqlite);
-    const embedder = this.deps.embedder ?? new LocalEmbedder();
     this.seq = await nextSeqForToday(this.deps.sqlite, new Date());
 
     const vaultConfig = await this.vault.getConfig();
+    const embedder =
+      this.deps.embedder === undefined
+        ? createEmbedder(vaultConfig.embedding)
+        : this.deps.embedder;
     const minConfidence =
       options.minConfidence ?? vaultConfig.capture.minConfidence;
     const sessionMinConfidence = vaultConfig.capture.sessionMinConfidence;
@@ -282,13 +293,23 @@ class PipelineImpl implements CompilePipeline {
               ),
             },
           );
-          if (!quality.ok) {
+          const updatingId =
+            existing?.assetId ??
+            (await this.deps.sqlite.findAssetIdByRawPath(relativePath));
+          const conflicts = await collectWriteConflicts(this.deps.sqlite, peers, {
+            title: cleanTitle,
+            body: candidate.content,
+            project: assetProject,
+            links: candidate.linksHint,
+            ...(updatingId ? { ignoreId: updatingId } : {}),
+          });
+          if (!quality.ok || conflicts.length > 0) {
             result.gated += 1;
             await this.deps.sqlite.setRawHash(relativePath, hash, 'pending');
             this.diagnostics.add({
               category: 'CAPTURE_ERROR',
               severity: 'high',
-              message: `Quality gate: ${quality.reasons.join('; ')}`,
+              message: `Quality gate: ${[...quality.reasons, ...conflicts].join('; ')}`,
               path: relativePath,
               suggestion:
                 quality.hints[0] ??
@@ -331,7 +352,12 @@ class PipelineImpl implements CompilePipeline {
           terminal: relativePath.includes('manual') ? 'manual' : 'claude-code',
           timestamp: now.toISOString(),
           metadata: withCodeAnchorsMetadata(
-            { ...(candidate.metadataHint ?? {}) },
+            {
+              ...(candidate.metadataHint ?? {}),
+              ...(isPatternTransferableType(classified.type)
+                ? patternMetadataFromContent(body)
+                : {}),
+            },
             anchors,
           ),
           related: candidate.relatedHint,
@@ -360,17 +386,18 @@ class PipelineImpl implements CompilePipeline {
         traceLifecycle(asset.id, 'graph');
 
         await this.deps.sqlite.setCompileState('embed', relativePath);
-        try {
-          const vec = await embedder.embed(`${asset.title}\n${asset.body}`);
-          await this.deps.sqlite.upsertVector(asset.id, vec);
-          traceLifecycle(asset.id, 'embed');
-        } catch {
-          this.diagnostics.add({
-            category: 'INDEX_ERROR',
-            severity: 'low',
-            message: `Embedding pending for ${asset.id}`,
-            suggestion: 'Re-run compile when embedder is available',
-          });
+        if (embedder) {
+          const vec = await indexAssetVectors(this.deps.sqlite, embedder, [asset]);
+          if (vec.failed > 0) {
+            this.diagnostics.add({
+              category: 'INDEX_ERROR',
+              severity: 'low',
+              message: `Embedding pending for ${asset.id}: ${vec.error ?? 'embedder error'}`,
+              suggestion: 'Run `kmind reindex` when the embedder is available',
+            });
+          } else {
+            traceLifecycle(asset.id, 'embed');
+          }
         }
 
         await this.deps.sqlite.setCompileState('index', relativePath);
