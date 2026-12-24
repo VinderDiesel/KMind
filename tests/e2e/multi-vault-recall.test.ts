@@ -239,11 +239,24 @@ describe('e2e multi-vault recall', () => {
           .split('\n')
           .filter(Boolean),
       )
-      .map((line) => JSON.parse(line) as { kind: string; source?: string });
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            kind: string;
+            source?: string;
+            channels?: Record<string, number>;
+            channelsByVault?: Record<string, Record<string, number>>;
+            assembly?: { mode?: string };
+            hits?: Array<{ role?: string }>;
+          },
+      );
     const packLines = lines.filter(
       (l) => l.kind === 'pack' && l.source === 'e2e-audit',
     );
     expect(packLines).toHaveLength(1);
+    expect(packLines[0]?.assembly?.mode).toBe('query');
+    expect(Object.keys(packLines[0]?.channels ?? {}).length).toBeGreaterThan(0);
+    expect(packLines[0]?.hits?.some((h) => h.role === 'focus')).toBe(true);
 
     projectStore.close();
     personalStore.close();

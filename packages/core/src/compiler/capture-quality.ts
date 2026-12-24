@@ -1,8 +1,11 @@
 import type { AssetTypeDef, KnowledgeType } from '@kmind/shared';
 import {
+  assessLeadSummary,
   assessPatternContract,
+  extractPatternSections,
   isActionableVerification,
   isPatternTransferableType,
+  requiresScenarioSections,
 } from '../experience/pattern-contract.js';
 
 export interface CaptureQualityOptions {
@@ -36,6 +39,11 @@ export interface CaptureQualityOptions {
   personalPattern?: boolean;
   /** Structured applicability supplied via capture metadata (suppresses soft hint). */
   hasStructuredApplicability?: boolean;
+  /**
+   * Inventory / coverage of already-stored cards. Skip new-card body format
+   * gates so existing files are not scored as write failures.
+   */
+  existingCard?: boolean;
 }
 
 export interface CaptureQualityResult {
@@ -366,6 +374,11 @@ export function assessCaptureQuality(
     );
   }
 
+  if (!overview && !options.existingCard) {
+    const lead = assessLeadSummary(text);
+    if (!lead.ok && lead.reason) reasons.push(lead.reason);
+  }
+
   if (!overview && isPatternTransferableType(type)) {
     const pattern = assessPatternContract(text, type);
     reasons.push(...pattern.reasons);
@@ -375,6 +388,24 @@ export function assessCaptureQuality(
       reasons.push(
         '可迁移卡须含「## 验证方式」并写清可核对证据（命令、指标或前后对比）',
       );
+    }
+  } else if (
+    !overview &&
+    !options.existingCard &&
+    requiresScenarioSections(type)
+  ) {
+    const sections = extractPatternSections(text);
+    if (!sections.scenario?.trim()) {
+      reasons.push(
+        '新卡须含「## 适用场景」并写清触发条件（便于按场景召回）',
+      );
+    } else if (sections.scenario.trim().length < 12) {
+      reasons.push('「## 适用场景」过短：请写清何时套用（症状/触发条件），勿只写仓库名');
+    }
+    if (!sections.boundary?.trim()) {
+      reasons.push('新卡须含「## 适用边界」：写清何时不能套用');
+    } else if (sections.boundary.trim().length < 8) {
+      reasons.push('「## 适用边界」过短：至少写一条不能硬套的条件');
     }
   }
 

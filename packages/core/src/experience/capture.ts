@@ -133,7 +133,7 @@ export async function capturePersonalExperience(
     );
   }
 
-  const patternMeta = patternMetadataFromContent(input.content);
+  const patternMeta = patternMetadataFromContent(input.content, input.type);
 
   const blob = new BlobStore(vault.rawDir);
   const day = new Date().toISOString().slice(0, 10);

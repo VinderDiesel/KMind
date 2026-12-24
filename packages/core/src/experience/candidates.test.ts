@@ -66,6 +66,8 @@ describe('experience candidates + review', () => {
     const c = await createExperienceCandidate(vault, {
       title: 'TS narrow tip',
       content: [
+        'TypeScript DTO 联合类型无法收窄时，给事件成员加判别字段 kind。',
+        '',
         '## 适用场景',
         '前端与 BFF 共用 TypeScript DTO，多个事件成员只有可选字段差异，',
         'switch/控制流无法收窄，出现 Property does not exist 时套用本卡。',

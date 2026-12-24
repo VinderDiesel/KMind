@@ -24,6 +24,12 @@ export const PackAssetBriefSchema = z.object({
   bodyExcerpt: z.string(),
   /** First-section summary (before first `##`), capped 160 chars. */
   summary: z.string().optional(),
+  /** Scenario text from metadata or 适用场景 / type-equivalent heading. */
+  scenario: z.string().optional(),
+  /** Boundary text from metadata or 适用边界 / type-equivalent heading. */
+  boundary: z.string().optional(),
+  /** Verification text from ## 验证方式 when present. */
+  verification: z.string().optional(),
   /** Structured applicability premises (metadata.applicability). */
   applicability: ApplicabilitySchema.optional(),
   /** Deprecated / expired / superseded ids cited by this brief. */
@@ -52,6 +58,7 @@ export const PackSearchHitSchema = z.object({
   score: z.number(),
   matchedBy: z.array(z.string()),
   vault: z.enum(['project', 'personal']).optional(),
+  summary: z.string().optional(),
 });
 export type PackSearchHit = z.infer<typeof PackSearchHitSchema>;
 
@@ -231,6 +238,17 @@ export const ContextPackSchema = z.object({
   related: z.array(PackAssetBriefSchema).default([]),
   /** Machine hints for Agents (not LLM prose answers). */
   hints: z.array(z.string()).default([]),
+  /**
+   * How this pack selected and organized hits. Optional additive field;
+   * `version` stays `'1'`.
+   */
+  trace: z
+    .object({
+      mode: z.enum(['id', 'query', 'empty']),
+      focusMatchedBy: z.array(z.string()).optional(),
+      channels: z.record(z.number()).optional(),
+    })
+    .optional(),
 });
 export type ContextPack = z.infer<typeof ContextPackSchema>;
 

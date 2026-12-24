@@ -102,6 +102,26 @@ export async function cmdPack(
   for (const h of pack.hints) {
     process.stdout.write(`  ${hint(`hint: ${h}`)}\n`);
   }
-  process.stdout.write(`\n${muted('--- focus excerpt ---')}\n`);
-  process.stdout.write(`${pack.focus.bodyExcerpt}\n`);
+  if (pack.focus.summary) {
+    process.stdout.write(`  ${muted('summary')}: ${pack.focus.summary}\n`);
+  }
+  if (pack.focus.scenario) {
+    process.stdout.write(`  ${muted('scenario')}: ${pack.focus.scenario}\n`);
+  }
+  if (pack.focus.boundary) {
+    process.stdout.write(`  ${muted('boundary')}: ${pack.focus.boundary}\n`);
+  }
+  if (pack.focus.verification) {
+    process.stdout.write(
+      `  ${muted('verification')}: ${pack.focus.verification}\n`,
+    );
+  }
+  if (pack.focus.bodyExcerpt) {
+    process.stdout.write(`\n${muted('--- focus excerpt ---')}\n`);
+    process.stdout.write(`${pack.focus.bodyExcerpt}\n`);
+  }
+  if (pack.nextQueries && pack.nextQueries.length > 0) {
+    process.stdout.write(`\n${muted('--- next ---')}\n`);
+    for (const q of pack.nextQueries) process.stdout.write(`${q}\n`);
+  }
 }

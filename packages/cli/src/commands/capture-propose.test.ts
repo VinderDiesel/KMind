@@ -15,6 +15,8 @@ import { cmdCapture, parseAnchorsOption, parseRelatedOption } from './capture.js
 import { cmdCaptureCommit, cmdCapturePropose } from './capture-propose.js';
 
 const QUALITY_BODY = `
+增量写入同项目知识时，propose/commit 必须透传 related 与锚点。
+
 ## 适用场景
 增量写入同项目知识，且已有 hub 需要挂 related 时。
 
@@ -147,7 +149,8 @@ describe('CLI capture-propose field passthrough', () => {
     }) as typeof process.stdout.write;
     let proposalId = '';
     try {
-      await cmdCapturePropose(ctx, `
+      await cmdCapturePropose(ctx, `两阶段提交时子卡必须带 related 挂到已有种子卡。
+
 ## 适用场景
 两阶段提交时，子卡必须带 related 挂到已有种子卡。
 

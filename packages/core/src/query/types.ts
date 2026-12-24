@@ -52,8 +52,23 @@ export interface SearchResult {
   vaultRoot?: string;
 }
 
+/** Hits plus retrieve diagnostics used by query-log drill-down. */
+export interface SearchTrace {
+  hits: SearchResult[];
+  /** Pre-freshness candidate counts per retrieve channel. */
+  channels?: Record<string, number>;
+  /** Dual-vault: channel counts keyed by vault label. */
+  channelsByVault?: Record<string, Record<string, number>>;
+  hints?: string[];
+}
+
 export interface QueryEngine {
   search(q: SearchQuery): Promise<SearchResult[]>;
+  /**
+   * Same as `search`, plus channel candidate counts for observability.
+   * Optional so mock engines can keep implementing `search` only.
+   */
+  searchDetailed?(q: SearchQuery): Promise<SearchTrace>;
   getById(id: string): Promise<KnowledgeAsset | null>;
   related(id: string, depth?: number): Promise<KnowledgeAsset[]>;
   graphQuery(cypherLike: string): Promise<unknown[]>;

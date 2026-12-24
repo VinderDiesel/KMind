@@ -45,5 +45,6 @@ describe('mine draft value', () => {
     expect(draft?.content).toContain('## 验证方式');
     expect(draft?.content).toContain('`git show`');
     expect(draft?.content).not.toContain('确认前补充可核对证据');
+    expect(draft?.content.trim().startsWith('##')).toBe(false);
   });
 });

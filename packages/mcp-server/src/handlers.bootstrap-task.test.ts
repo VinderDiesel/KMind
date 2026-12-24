@@ -12,6 +12,8 @@ import { handleToolCall, type HandlerContext } from './handlers.js';
 
 /** Same depth body as pipeline.test — passes capture quality gate. */
 const QUALITY_BODY = `
+MCP capture 带 bootstrapTask 时过质量闸并标记 DigTask。
+
 ## 适用场景
 MCP capture 带 bootstrapTask，需要过质量闸并标记 DigTask 时。
 

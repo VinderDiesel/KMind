@@ -58,6 +58,7 @@ Canonical Zod schemas live in `packages/shared/src/schemas/`.
 
 ## Context Pack（M5 只增可选字段，`version:'1'`）
 
+- `trace?`: `{ mode: id|query|empty, focusMatchedBy?, channels? }` — pack 选焦点与检索通道诊断；不计入 `budget.usedChars`
 - `budget?`: `{ maxChars, usedChars, truncated, truncatedSections[], stopReason }`
   - `PackBudgetSectionEnum`: `anchorImpact` | `neighborhood` | `related` | `alternatives` | `focus` | `problemStatus`
   - `PackBudgetStopReasonEnum`: `within_budget` | `budget_exhausted` | `focus_over_budget`

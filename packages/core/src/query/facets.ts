@@ -2,6 +2,7 @@ import type { KnowledgeAsset, PackFacet, PackFacetItem } from '@kmind/shared';
 import type { SqliteStore } from '../storage/sqlite-store.js';
 import { queryTokens } from '../text/segment.js';
 import type { SearchResult } from './types.js';
+import { extractLeadSummary } from '../experience/pattern-contract.js';
 
 const PER_FACET = 2;
 const SUMMARY_CHARS = 160;
@@ -18,12 +19,20 @@ export function tokenSimilarity(a: string, b: string): number {
 }
 
 function summaryOf(asset: KnowledgeAsset): string {
-  const text = asset.body
-    .split('\n')
-    .filter((l) => !/^#{1,6}\s/.test(l.trim()))
-    .join(' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const meta =
+    typeof asset.metadata?.summary === 'string'
+      ? asset.metadata.summary.trim()
+      : '';
+  const lead = extractLeadSummary(asset.body);
+  const text =
+    meta ||
+    lead ||
+    asset.body
+      .split('\n')
+      .filter((l) => !/^#{1,6}\s/.test(l.trim()))
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
   return text.length <= SUMMARY_CHARS ? text : `${text.slice(0, SUMMARY_CHARS)}…`;
 }
 

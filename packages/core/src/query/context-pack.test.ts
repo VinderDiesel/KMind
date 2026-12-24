@@ -251,8 +251,10 @@ describe('buildContextPack', () => {
     expect(pack.neighborhood).toBeNull();
     expect(pack.hints).toContain('detail_brief_omitted_neighborhood');
     expect(pack.nextQueries?.[0]).toBe(
-      `kmind pack --id ${neighbor.id} --detail full`,
+      `kmind pack --id ${focus.id} --detail full`,
     );
+    expect(pack.focus?.scenario).toContain('订单完成');
+    expect(pack.anchorImpact).toEqual([]);
     expect(pack.related.every((r) => r.bodyExcerpt === '')).toBe(true);
   });
 
@@ -277,6 +279,7 @@ describe('buildContextPack', () => {
     });
     expect(pack.detail).toBe('standard');
     expect(pack.focus?.bodyExcerpt.length).toBeGreaterThan(10);
+    expect(pack.focus?.bodyExcerpt).toContain('## 实现方式');
     expect(pack.neighborhood?.nodes.length).toBeGreaterThan(0);
     expect(pack.nextQueries).toBeUndefined();
     expect(pack.hints).not.toContain('detail_brief_omitted_neighborhood');

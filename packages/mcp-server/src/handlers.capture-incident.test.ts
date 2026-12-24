@@ -10,6 +10,17 @@ import {
 import { handleToolCall, type HandlerContext } from './handlers.js';
 
 const QUALITY_BODY = `
+事件复盘后把教训挂到 incident 卡，不把时间线写进经验卡。
+
+## 适用场景
+MCP capture 需要把 pitfall 通过 incidentIds 挂到已有事件卡时。
+
+## 适用边界
+只覆盖 derives_from 合并；事件时间线仍写在 incident 卡。
+
+## 验证方式
+运行 MCP incident capture 测试，确认经验卡 links 含 derives_from。
+
 ## 实现方式
 1. 在 \`packages/cli/src/commands/capture.ts\` 的 \`cmdCapture\` 增加 incidentIds 合并逻辑。
 2. 调用 \`kmind_capture\` 时校验 k-YYYY-MM-DD-NNN 并合并为 derives_from links。
@@ -74,7 +85,8 @@ describe('kmind_capture incidentIds', () => {
       await handleToolCall(
         'kmind_capture',
         {
-          content: `${QUALITY_BODY}
+          content: `经验卡只写可复用教训，并用 derives_from 挂到事件，不复述时间线。
+
 ## 适用场景
 事件复盘后要把可复用教训挂到 incident 卡时。
 
@@ -83,6 +95,28 @@ describe('kmind_capture incidentIds', () => {
 
 ## 验证方式
 运行 MCP incident 测试，确认 pitfall links 含 derives_from。
+
+## 现象
+同一段复盘正文被同时写成事件卡和经验卡，召回分不清教训。
+
+## 根因
+经验卡直接复用事件卡正文，缺少独立的现象、根因与正确做法。
+
+## 正确做法
+经验卡单独写坑与规避，事件卡只保留时间线；用 derives_from 连接二者。
+
+## 实现方式
+1. 在 \`packages/mcp-server/src/handlers.ts\` 合并 incidentIds 为 derives_from。
+2. 经验卡正文与事件卡分开写。
+3. 用 MCP capture 测试核对 links。
+
+## 注意事项
+- 增量写入仍须挂图。
+- 不要把时间线细节写进经验卡。
+
+## 红线规避
+- **禁止**改写旧事件卡。
+- **禁止**跨库造边。
 `,
           project: 'demo',
           type: 'pitfall',

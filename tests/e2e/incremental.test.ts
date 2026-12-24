@@ -12,6 +12,8 @@ import {
 } from '../../packages/core/src/index.js';
 
 const QUALITY_BODY = `
+增量编译时，hash 未变的 manual raw 应跳过而不是重复建卡。
+
 ## 适用场景
 增量编译同一份未改动的 manual raw 时。
 

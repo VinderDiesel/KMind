@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assessLeadSummary,
   assessPatternContract,
   classifyExperienceDraft,
+  extractCanonicalFields,
+  extractLeadSummary,
   extractPatternSections,
   patternMetadataFromContent,
   scenarioMatchBoost,
@@ -80,6 +83,32 @@ describe('pattern-contract', () => {
     expect(meta.boundary).toMatch(/限流/);
   });
 
+  it('given lead paragraph when extracting canonical fields then returns summary and sections', () => {
+    const body = `串行 await 叠加尾延迟时，把无依赖请求改成有界并行。\n\n${richBody}`;
+    expect(extractLeadSummary(body)).toMatch(/有界并行/);
+    const fields = extractCanonicalFields(body, 'best_practice');
+    expect(fields.summary).toMatch(/有界并行/);
+    expect(fields.scenario).toMatch(/串行 await/);
+    expect(fields.verification).toMatch(/P95/);
+    expect(patternMetadataFromContent(body, 'best_practice').summary).toMatch(
+      /有界并行/,
+    );
+  });
+
+  it('given concept body when extracting canonical fields then uses 定义 as scenario', () => {
+    const body =
+      '订单完成指支付成功且全部子单签收。\n\n## 定义\n拆单后必须全部子单签收才算完成。\n\n## 易混淆对象\n发货单签收不等于订单完成。\n';
+    const fields = extractCanonicalFields(body, 'concept');
+    expect(fields.scenario).toMatch(/全部子单签收/);
+    expect(fields.boundary).toMatch(/发货单签收/);
+  });
+
+  it('given body starting at heading when assessing lead then rejects', () => {
+    const r = assessLeadSummary(richBody);
+    expect(r.ok).toBe(false);
+    expect(r.reason).toMatch(/一句话结论/);
+  });
+
   it('boosts score when query hits scenario', () => {
     const asset = stubAsset({
       type: 'best_practice',
@@ -118,6 +147,15 @@ describe('pattern-contract', () => {
     });
     expect(blob).toMatch(/适用场景/);
     expect(blob).toMatch(/串行/);
+  });
+
+  it('given metadata and body scenario when building blob then indexes scenario once', () => {
+    const blob = buildPatternSearchBlob({
+      body: richBody,
+      type: 'best_practice',
+      metadata: patternMetadataFromContent(richBody),
+    });
+    expect(blob.match(/串行 await/g)?.length).toBe(1);
   });
 
   it('classifies incomplete drafts', () => {

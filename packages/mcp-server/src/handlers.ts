@@ -202,6 +202,13 @@ async function dispatch(
           matchedBy?: string[];
         }>;
         // Cache hits skip engine.search — still append a query log for every MCP call.
+        const hits = cached.map((r) => ({
+          id: r.id,
+          score: r.score,
+          matchedBy: r.matchedBy,
+          title: r.title,
+          role: 'result' as const,
+        }));
         await appendSearchQueryLog(ctx.vault.auditDir, {
           kind: 'search',
           query: query.trim(),
@@ -209,16 +216,13 @@ async function dispatch(
           type,
           limit,
           resultCount: cached.length,
-          topHits: cached.slice(0, 5).map((r) => ({
-            id: r.id,
-            score: r.score,
-            matchedBy: r.matchedBy,
-            title: r.title,
-          })),
+          topHits: hits.slice(0, 5),
+          hits,
           empty: cached.length === 0,
           latencyMs: 0,
           source: 'mcp',
           cacheHit: true,
+          hints: ['cache_hit'],
         });
         return hit;
       }

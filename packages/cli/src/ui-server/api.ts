@@ -21,6 +21,8 @@ import {
   listPlatforms,
   doctorPlatform,
   summarizeSearchQueryLogs,
+  listSearchQueryLogs,
+  getSearchQueryLog,
   resolvePersonalVaultRoot,
   OntologyRegistry,
   OntologyEvolver,
@@ -275,6 +277,21 @@ export async function handleUiApi(
         nodes: graph.nodes.map((n) => ({ ...n, vault: 'project' as const })),
       },
     };
+  }
+
+  if (pathname === '/api/search-queries') {
+    return {
+      status: 200,
+      body: await listUiSearchQueries(ctx, searchParams),
+    };
+  }
+
+  const queryLogMatch = /^\/api\/search-queries\/([^/]+)$/.exec(pathname);
+  if (queryLogMatch) {
+    const id = decodeURIComponent(queryLogMatch[1] ?? '');
+    const found = await getUiSearchQuery(ctx, id, searchParams);
+    if (!found) return { status: 404, body: { error: 'Query log not found' } };
+    return { status: 200, body: found };
   }
 
   if (pathname === '/api/search') {
@@ -1071,6 +1088,57 @@ function parseTypes(raw: string | null): KnowledgeType[] {
     if (parsed.success) out.push(parsed.data);
   }
   return out;
+}
+
+async function listUiSearchQueries(
+  ctx: UiApiContext,
+  searchParams: URLSearchParams,
+): Promise<{
+  count: number;
+  queries: Awaited<ReturnType<typeof listSearchQueryLogs>>;
+}> {
+  const windowHours = clampInt(searchParams.get('hours'), 168, 1, 24 * 30);
+  const limit = clampInt(searchParams.get('limit'), 100, 1, 500);
+  const kindRaw = searchParams.get('kind')?.trim();
+  const kind = kindRaw === 'search' || kindRaw === 'pack' ? kindRaw : undefined;
+  const project = await listSearchQueryLogs({
+    auditDir: ctx.vault.auditDir,
+    windowHours,
+    limit,
+    kind,
+  });
+  const personal =
+    (await withPersonalVault(searchParams, (pv) =>
+      listSearchQueryLogs({
+        auditDir: pv.auditDir,
+        windowHours,
+        limit,
+        kind,
+      }),
+    )) ?? [];
+  const seen = new Set<string>();
+  const queries = [...project, ...personal]
+    .filter((row) => {
+      const key = row.id ?? `${row.timestamp}:${row.query}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+    .slice(0, limit);
+  return { count: queries.length, queries };
+}
+
+async function getUiSearchQuery(
+  ctx: UiApiContext,
+  id: string,
+  searchParams: URLSearchParams,
+) {
+  const project = await getSearchQueryLog(ctx.vault.auditDir, id);
+  if (project) return project;
+  return withPersonalVault(searchParams, (pv) =>
+    getSearchQueryLog(pv.auditDir, id),
+  );
 }
 
 function clampInt(

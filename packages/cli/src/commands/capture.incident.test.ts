@@ -17,6 +17,8 @@ import {
 } from './capture.js';
 
 const QUALITY_BODY = `
+事件复盘后把可复用教训挂到 incident，并用 derives_from 连上。
+
 ## 适用场景
 事件复盘后要把可复用教训挂到 incident 卡时。
 

@@ -32,6 +32,14 @@ function detailContent(topic: string): string {
           '验收：对 demo 仓库跑一轮 dig，报告里同时出现两个导出符号。',
         ];
   return [
+    `「${topic}」按代码证据写步骤，失败则中止当前卡。`,
+    '',
+    '## 适用场景',
+    `bootstrap 深挖「${topic}」且能从仓库读到 createDemo 时。`,
+    '',
+    '## 适用边界',
+    '只覆盖 demo 入口卡；不把相邻模块实现写进同一张卡。',
+    '',
     '## 实现方式',
     '',
     `入口在 \`${ANCHOR_FILE}\` 的 \`createDemo\`，本卡主题是「${topic}」。`,

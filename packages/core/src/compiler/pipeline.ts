@@ -22,10 +22,7 @@ import type { Embedder } from './embedder.js';
 import { createEmbedder } from '../embedding/resolve.js';
 import { indexAssetVectors } from '../embedding/index-vectors.js';
 import { collectWriteConflicts } from './write-value.js';
-import {
-  isPatternTransferableType,
-  patternMetadataFromContent,
-} from '../experience/pattern-contract.js';
+import { patternMetadataFromContent } from '../experience/pattern-contract.js';
 import type { OntologyRegistry } from '../ontology/ontology-registry.js';
 import type { OntologyEvolver } from '../ontology/ontology-evolver.js';
 import type { AssetTypeRegistry } from '../asset-types/registry.js';
@@ -354,9 +351,7 @@ class PipelineImpl implements CompilePipeline {
           metadata: withCodeAnchorsMetadata(
             {
               ...(candidate.metadataHint ?? {}),
-              ...(isPatternTransferableType(classified.type)
-                ? patternMetadataFromContent(body)
-                : {}),
+              ...patternMetadataFromContent(body, classified.type),
             },
             anchors,
           ),

@@ -7,6 +7,14 @@ import {
 } from './capture-quality.js';
 
 const DETAILED_FEATURE = `
+编译手工 raw 时跳过 session，并按质量闸拦截过短正文。
+
+## 适用场景
+手工编译 manual raw，且需要跳过 session 升知识时。
+
+## 适用边界
+只覆盖 compile 质量闸；不覆盖远程同步或个人经验 mine。
+
 ## 实现方式
 1. 在 \`packages/core/src/compiler/pipeline.ts\` 的 \`createPipeline\` / \`isSessionCompileAllowed\` 增加 session 双闸门。
 2. 调用方执行 \`pnpm kmind compile\` 时跳过 \`sessions/\` raw；hook 同样生效。
@@ -167,6 +175,8 @@ describe('assessCaptureQuality', () => {
 
   it('given code title with protocol dump when assess then topic-drift hint', () => {
     const body = `
+hello 导出保持纯函数，供单测与 DigTask 锚定。
+
 ## 适用场景
 导出纯函数供单测与 DigTask 锚定，且调用方只需拿到返回值时。
 ## 适用边界
@@ -211,6 +221,8 @@ export function hello(): number { return 1; }
 
 describe('concept type semantics', () => {
   const CONCEPT_BODY = `
+订单完成指支付成功且全部子发货单签收，而不是接口返回成功。
+
 ## 定义
 「订单完成」在本项目中指支付成功且全部子发货单签收，而不是接口返回成功。
 前端看到的「已完成」徽标只是派生展示，不代表订单聚合根已经进入终态。
@@ -250,6 +262,8 @@ describe('concept type semantics', () => {
     const reg = await createAssetTypeRegistry();
     const typeDef = reg.get('concept') ?? undefined;
     const body = `
+订单完成指支付成功且全部子发货单签收，而不是接口返回成功。
+
 ## 定义
 「订单完成」在本项目中指支付成功且全部子发货单签收，而不是接口返回成功。
 前端看到的「已完成」徽标只是派生展示，不代表订单聚合根已经进入终态。
@@ -331,6 +345,7 @@ describe('scope helpers', () => {
 
   it('given incident scaffold when assessed then structural headings do not count as topics', async () => {
     const body = [
+      '预算裁剪顺序未固定导致 pack 输出膨胀，回滚后需按固定优先级重跑。',
       '## 事件概述',
       '2026-11-18 预算裁剪在线发布后 pack 输出异常膨胀，触发上游上下文超限。',
       '## 时间线',
@@ -356,7 +371,19 @@ describe('scope helpers', () => {
   });
 
   it('given project pitfall without scenario when assessed then rejected', () => {
-    const body = `${DETAILED_FEATURE}
+    const body = `中文查询为空时先核分词，不要先加向量。
+
+## 实现方式
+1. 在 \`packages/core/src/text/segment.ts\` 的 \`segmentText\` 先切分汉字。
+2. 写入 FTS 与查询走同一套分词。
+3. 用 \`kmind search\` 复核命中。
+
+## 注意事项
+只改 FTS 派生列，不要改 Markdown 正文。
+
+## 红线规避
+禁止把中文查询失败归因成库是空的。
+
 ## 现象
 中文查询为空。
 ## 根因
@@ -370,7 +397,9 @@ unicode61 不切分汉字。
   });
 
   it('given transferable card without actionable verification when assessed then rejected', () => {
-    const body = `${DETAILED_FEATURE}
+    const body = `hello 导出保持纯函数，供单测锚定。
+
+${DETAILED_FEATURE}
 ## 适用场景
 导出纯函数供单测锚定，且调用方只需拿到返回值时。
 ## 适用边界
@@ -386,7 +415,9 @@ unicode61 不切分汉字。
   });
 
   it('given problem_solution without solves when assessed then rejected', () => {
-    const body = `${DETAILED_FEATURE}
+    const body = `平台接入统一走 descriptor，不再新增 adapters 引用。
+
+${DETAILED_FEATURE}
 ## 适用场景
 平台接入仍走旧 adapters 注册表时。
 ## 适用边界
@@ -400,5 +431,29 @@ unicode61 不切分汉字。
     });
     expect(res.ok).toBe(false);
     expect(res.reasons.some((r) => r.includes('solves'))).toBe(true);
+  });
+
+  it('given architecture body without lead when assessed then rejected', () => {
+    const body = DETAILED_FEATURE.replace(
+      '编译手工 raw 时跳过 session，并按质量闸拦截过短正文。\n\n',
+      '',
+    );
+    const res = assessCaptureQuality(body, 'architecture_design', {
+      title: 'session 编译闸门',
+    });
+    expect(res.ok).toBe(false);
+    expect(res.reasons.some((r) => r.includes('一句话结论'))).toBe(true);
+  });
+
+  it('given existing architecture card without lead when assessed then format gate skipped', () => {
+    const body = DETAILED_FEATURE.replace(
+      '编译手工 raw 时跳过 session，并按质量闸拦截过短正文。\n\n',
+      '',
+    );
+    const res = assessCaptureQuality(body, 'architecture_design', {
+      title: 'session 编译闸门',
+      existingCard: true,
+    });
+    expect(res.reasons.some((r) => r.includes('一句话结论'))).toBe(false);
   });
 });

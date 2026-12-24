@@ -88,6 +88,22 @@ describe('enforcePackBudget', () => {
     expect(pack.hints).toEqual([]);
   });
 
+  it('given pack trace when measuring then excludes telemetry from usedChars', () => {
+    const base = makePack({ related: [], neighborhood: null, anchorImpact: [] });
+    const withTrace = {
+      ...base,
+      trace: {
+        mode: 'query' as const,
+        focusMatchedBy: ['fulltext', 'semantic'],
+        channels: { fulltext: 8, semantic: 4 },
+      },
+    };
+    expect(packSerializedChars(withTrace)).toBe(packSerializedChars(base));
+    const pack = enforcePackBudget(withTrace, { detail: 'standard' });
+    expect(pack.trace?.channels?.fulltext).toBe(8);
+    expect(pack.budget?.usedChars).toBe(packSerializedChars(base));
+  });
+
   it('given tight budget when enforce then trims by fixed priority and stops under budget', () => {
     const base = makePack();
     const fullChars = packSerializedChars(base);

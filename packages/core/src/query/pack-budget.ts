@@ -19,10 +19,11 @@ export const PACK_BUDGET_MAX_CHARS = 200_000;
 
 /**
  * Serialized pack size used for budget accounting.
- * Excludes the `budget` telemetry field itself to avoid recursion.
+ * Excludes `budget` and `trace` telemetry so diagnostics do not crowd out
+ * knowledge disclosure.
  */
 export function packSerializedChars(pack: ContextPack): number {
-  const { budget: _budget, ...rest } = pack;
+  const { budget: _budget, trace: _trace, ...rest } = pack;
   return JSON.stringify(rest).length;
 }
 
@@ -50,7 +51,8 @@ export function resolvePackMaxChars(
  * on the vault). Trims lower-priority sections in a fixed order and attaches
  * the `budget` telemetry field:
  *   anchorImpact -> neighborhood -> related -> facets -> alternatives -> focus.bodyExcerpt -> problemStatus
- * Focus is never dropped. Idempotent: already-dropped content is not restored.
+ * Focus is never dropped. Focus summary/scenario/boundary stay intact.
+ * Idempotent: already-dropped content is not restored.
  */
 export function enforcePackBudget(
   pack: ContextPack,

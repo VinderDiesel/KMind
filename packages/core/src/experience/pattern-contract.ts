@@ -16,7 +16,43 @@ const SCENARIO_H2 = /##\s*适用场景(?:\s|$)/m;
 const BOUNDARY_H2 = /##\s*适用边界(?:\s|$)/m;
 const VERIFY_H2 = /##\s*验证方式(?:\s|$)/m;
 
+/** Brief / pack summary cap, shared with capture lead gate. */
+export const LEAD_SUMMARY_MAX_CHARS = 160;
+const LEAD_SUMMARY_MIN_CHARS = 12;
+
+/** Types that must carry 适用场景 / 适用边界 on new writes (includes transferable). */
+export const SCENARIO_INDEX_TYPES: ReadonlySet<string> = new Set([
+  'best_practice',
+  'pitfall',
+  'problem_solution',
+  'architecture_design',
+  'tool_usage',
+  'process_spec',
+  'code_snippet',
+]);
+
+/** Existing headings that can seed the FTS scenario column without renaming. */
+const TYPE_SCENARIO_HEADINGS: Record<string, string[]> = {
+  problem: ['症状'],
+  outcome: ['结果'],
+  concept: ['定义'],
+  incident: ['事件概述'],
+};
+
+const TYPE_BOUNDARY_HEADINGS: Record<string, string[]> = {
+  concept: ['易混淆对象'],
+  incident: ['影响面'],
+};
+
 export interface PatternSections {
+  scenario?: string;
+  boundary?: string;
+  verification?: string;
+}
+
+/** Parsed retrieval fields for a card body. */
+export interface CanonicalCardFields {
+  summary?: string;
   scenario?: string;
   boundary?: string;
   verification?: string;
@@ -47,6 +83,88 @@ export function extractPatternSections(content: string): PatternSections {
     scenario: scenario || undefined,
     boundary: boundary || undefined,
     verification: verification || undefined,
+  };
+}
+
+/**
+ * Lead paragraph before the first `##`, stripped of markdown headings.
+ * Empty when the body starts at a section heading.
+ */
+export function extractLeadSummary(content: string): string {
+  const text = (content ?? '').trim();
+  const idx = text.search(/^##\s/m);
+  const head = (idx >= 0 ? text.slice(0, idx) : text).trim();
+  return head
+    .split('\n')
+    .filter((line) => !/^#{1,6}\s/.test(line.trim()))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Whether a new non-overview card has a usable lead conclusion.
+ */
+export function assessLeadSummary(content: string): {
+  ok: boolean;
+  summary: string;
+  reason?: string;
+} {
+  const summary = extractLeadSummary(content);
+  if (!summary) {
+    return {
+      ok: false,
+      summary,
+      reason:
+        '非总览新卡须在首个 ## 之前写一句话结论（何时套用、做什么、如何核对），便于 brief 召回',
+    };
+  }
+  if (summary.length < LEAD_SUMMARY_MIN_CHARS) {
+    return {
+      ok: false,
+      summary,
+      reason: `首段结论过短（${summary.length} < ${LEAD_SUMMARY_MIN_CHARS} 字）：写清何时套用、做什么`,
+    };
+  }
+  if (summary.length > LEAD_SUMMARY_MAX_CHARS) {
+    return {
+      ok: false,
+      summary,
+      reason: `首段结论超过 ${LEAD_SUMMARY_MAX_CHARS} 字：压成一句可检索结论，细节放到后续章节`,
+    };
+  }
+  return { ok: true, summary };
+}
+
+/**
+ * Whether new writes of this type must include 适用场景 / 适用边界.
+ */
+export function requiresScenarioSections(type: string): boolean {
+  return SCENARIO_INDEX_TYPES.has(type);
+}
+
+/**
+ * Resolve scenario / boundary / verification, falling back to type headings.
+ */
+export function extractCanonicalFields(
+  content: string,
+  type?: string,
+): CanonicalCardFields {
+  const sections = extractPatternSections(content);
+  const summary = extractLeadSummary(content) || undefined;
+  const scenario =
+    sections.scenario ||
+    firstHeadingBody(content, TYPE_SCENARIO_HEADINGS[type ?? ''] ?? []) ||
+    undefined;
+  const boundary =
+    sections.boundary ||
+    firstHeadingBody(content, TYPE_BOUNDARY_HEADINGS[type ?? ''] ?? []) ||
+    undefined;
+  return {
+    ...(summary ? { summary } : {}),
+    ...(scenario ? { scenario } : {}),
+    ...(boundary ? { boundary } : {}),
+    ...(sections.verification ? { verification: sections.verification } : {}),
   };
 }
 
@@ -105,16 +223,22 @@ export function isActionableVerification(text: string | undefined): boolean {
 }
 
 /**
- * Summarize scenario/boundary for metadata (≤500 / ≤1000 per schema).
+ * Summarize lead/scenario/boundary for metadata (≤160 / ≤500 / ≤1000).
  */
-export function patternMetadataFromContent(content: string): {
+export function patternMetadataFromContent(
+  content: string,
+  type?: string,
+): {
+  summary?: string;
   scenario?: string;
   boundary?: string;
 } {
-  const sections = extractPatternSections(content);
-  const scenario = sections.scenario?.trim().slice(0, 500);
-  const boundary = sections.boundary?.trim().slice(0, 1000);
+  const fields = extractCanonicalFields(content, type);
+  const summary = fields.summary?.trim().slice(0, LEAD_SUMMARY_MAX_CHARS);
+  const scenario = fields.scenario?.trim().slice(0, 500);
+  const boundary = fields.boundary?.trim().slice(0, 1000);
   return {
+    ...(summary ? { summary } : {}),
     ...(scenario ? { scenario } : {}),
     ...(boundary ? { boundary } : {}),
   };
@@ -122,22 +246,26 @@ export function patternMetadataFromContent(content: string): {
 
 /**
  * Extra FTS text so scenario/boundary remain searchable even if buried.
+ * Metadata and body copies of the same paragraph are indexed once.
  */
 export function buildPatternSearchBlob(asset: {
   body: string;
+  type?: string;
   metadata?: Record<string, unknown>;
 }): string {
   const meta = asset.metadata ?? {};
+  const fromBody = extractCanonicalFields(asset.body, asset.type);
+  const scenario = pickIndexedText(
+    typeof meta.scenario === 'string' ? meta.scenario : '',
+    fromBody.scenario ?? '',
+  );
+  const boundary = pickIndexedText(
+    typeof meta.boundary === 'string' ? meta.boundary : '',
+    fromBody.boundary ?? '',
+  );
   const parts: string[] = [];
-  if (typeof meta.scenario === 'string' && meta.scenario.trim()) {
-    parts.push(`适用场景 ${meta.scenario.trim()}`);
-  }
-  if (typeof meta.boundary === 'string' && meta.boundary.trim()) {
-    parts.push(`适用边界 ${meta.boundary.trim()}`);
-  }
-  const fromBody = extractPatternSections(asset.body);
-  if (fromBody.scenario) parts.push(`适用场景 ${fromBody.scenario}`);
-  if (fromBody.boundary) parts.push(`适用边界 ${fromBody.boundary}`);
+  if (scenario) parts.push(`适用场景 ${scenario}`);
+  if (boundary) parts.push(`适用边界 ${boundary}`);
   return parts.join('\n');
 }
 
@@ -199,7 +327,7 @@ export function scenarioMatchBoost(
       ? asset.metadata.scenario
       : '') +
     '\n' +
-    (extractPatternSections(asset.body).scenario ?? '');
+    (extractCanonicalFields(asset.body, asset.type).scenario ?? '');
   const hay = scenario.toLowerCase();
   if (!hay.trim()) return 1;
 
@@ -246,6 +374,20 @@ function extractH2Body(content: string, heading: string): string {
   );
   const m = content.match(re);
   return (m?.[1] ?? '').trim();
+}
+
+function firstHeadingBody(content: string, headings: string[]): string {
+  for (const heading of headings) {
+    const body = extractH2Body(content, heading);
+    if (body) return body;
+  }
+  return '';
+}
+
+function pickIndexedText(preferred: string, fallback: string): string {
+  const first = preferred.trim();
+  if (first) return first;
+  return fallback.trim();
 }
 
 function escapeRegExp(s: string): string {

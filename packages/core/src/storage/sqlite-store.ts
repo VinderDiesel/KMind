@@ -16,7 +16,7 @@ import { extractCodeAnchors, readCodeAnchors } from '../compiler/code-anchors.js
 import type { Embedder } from '../embedding/types.js';
 
 /** Bump when derived tables (FTS layout, chunks, anchors, entities) change. */
-const DERIVED_INDEX_VERSION = '3';
+const DERIVED_INDEX_VERSION = '4';
 
 /** bm25 column weights: id(unindexed), title, scenario, body, tags. */
 const FTS_WEIGHTS = '0.0, 6.0, 3.0, 1.0, 2.0';
@@ -25,6 +25,7 @@ function buildScenarioText(asset: KnowledgeAsset): string {
   const parts = [
     buildPatternSearchBlob({
       body: asset.body,
+      type: asset.type,
       metadata: asset.metadata as Record<string, unknown>,
     }),
   ];

@@ -246,6 +246,7 @@ export {
   type QueryEngine,
   type SearchQuery,
   type SearchResult,
+  type SearchTrace,
 } from './query/engine.js';
 export {
   createScopedQueryEngine,
@@ -555,13 +556,22 @@ export { DiagnosticCollector } from './observability/diagnostic-collector.js';
 export { AuditLogger } from './observability/audit.js';
 export {
   appendSearchQueryLog,
+  getSearchQueryLog,
+  listSearchQueryLogs,
   searchQueryLogPath,
   SEARCH_QUERY_LOG_DIRNAME,
+  SEARCH_QUERY_LOG_HIT_CAP,
   SEARCH_QUERY_LOG_TOP_HITS,
+  type SearchQueryLogAssembly,
   type SearchQueryLogEntry,
   type SearchQueryLogHit,
   type SearchQueryLogKind,
 } from './observability/search-query-log.js';
+export {
+  assemblyFromPack,
+  hitsFromPack,
+  hitsFromSearchResults,
+} from './query/query-log.js';
 export { summarizeSearchQueryLogs } from './observability/recall-stats.js';
 export {
   appendRecallFeedback,
@@ -664,8 +674,14 @@ export {
 } from './experience/mine-draft.js';
 export {
   PATTERN_TRANSFERABLE_TYPES,
+  SCENARIO_INDEX_TYPES,
+  LEAD_SUMMARY_MAX_CHARS,
   isPatternTransferableType,
+  requiresScenarioSections,
   extractPatternSections,
+  extractLeadSummary,
+  extractCanonicalFields,
+  assessLeadSummary,
   assessPatternContract,
   patternMetadataFromContent,
   buildPatternSearchBlob,

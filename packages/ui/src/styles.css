@@ -1027,6 +1027,13 @@ body {
   overflow: auto;
 }
 
+.stage-queries {
+  inset: 4.5rem 0.75rem 0.75rem;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
 .stats-panel {
   pointer-events: auto;
   min-height: 100%;
@@ -1130,6 +1137,89 @@ body {
 .muted {
   color: var(--muted);
   font-size: 0.72rem;
+}
+
+.query-panel {
+  pointer-events: auto;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.query-panel .stats-toolbar {
+  flex: 0 0 auto;
+}
+
+.query-layout {
+  display: grid;
+  grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
+}
+
+.query-list,
+.query-detail {
+  min-height: 0;
+  overflow: auto;
+}
+
+.query-list h3,
+.query-detail > h3:first-of-type {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin-top: 0;
+  padding-bottom: 0.35rem;
+  background: rgba(10, 14, 20, 0.96);
+}
+
+.query-list ul,
+.query-hits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.query-list button,
+.query-hits button {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  padding: 0.55rem 0.2rem;
+  cursor: pointer;
+}
+
+.query-list button.active {
+  background: var(--cyan-dim);
+}
+
+.query-list strong,
+.query-hits strong {
+  display: block;
+  font-size: 0.78rem;
+}
+
+.query-list em,
+.query-hits em,
+.query-list span,
+.query-hits span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-style: normal;
+}
+
+@media (max-width: 900px) {
+  .query-layout {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(10rem, 38%) minmax(0, 1fr);
+  }
 }
 
 .warn-val {

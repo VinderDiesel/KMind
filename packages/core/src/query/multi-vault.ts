@@ -1,11 +1,17 @@
 import type { ContextPack, KnowledgeAsset } from '@kmind/shared';
 import type { Vault } from '../storage/vault.js';
 import { appendSearchQueryLog } from '../observability/search-query-log.js';
+import {
+  assemblyFromPack,
+  hitsFromPack,
+  hitsFromSearchResults,
+} from './query-log.js';
 import type { BuildContextPackOptions } from './context-pack.js';
 import type {
   QueryEngine,
   SearchQuery,
   SearchResult,
+  SearchTrace,
   VaultScopeLabel,
 } from './types.js';
 import { enforcePackBudget } from './pack-budget.js';
@@ -215,18 +221,23 @@ export function createScopedQueryEngine(
     return { scope, holders };
   }
 
-  async function scopedSearch(
+  async function searchHolder(
+    engine: QueryEngine,
+    q: SearchQuery,
+  ): Promise<SearchTrace> {
+    if (engine.searchDetailed) return engine.searchDetailed(q);
+    return { hits: await engine.search(q) };
+  }
+
+  async function scopedSearchDetailed(
     q: SearchQuery & { scope?: SearchScope },
-  ): Promise<SearchResult[]> {
+  ): Promise<SearchTrace> {
     const started = Date.now();
     const limit = q.limit ?? 10;
     const { scope, holders } = await resolveScope(q.scope);
 
-    let projectHits: SearchResult[] = [];
-    let personalHits: SearchResult[] = [];
     const fetchLimit = Math.min(40, Math.max(limit, limit * 4));
-
-    await Promise.all(
+    const traces = await Promise.all(
       holders.map(async (h) => {
         const qForVault: SearchQuery = {
           ...q,
@@ -235,15 +246,20 @@ export function createScopedQueryEngine(
           source: q.source ?? 'scoped-engine',
           auditLog: false,
         };
-        const rows = tagVault(
-          await h.engine.search(qForVault),
-          h.name,
-          h.vault.root,
-        );
-        if (h.name === 'project') projectHits = rows;
-        else personalHits = rows;
+        const trace = await searchHolder(h.engine, qForVault);
+        return {
+          name: h.name,
+          hits: tagVault(trace.hits, h.name, h.vault.root),
+          channels: trace.channels,
+          hints: trace.hints,
+        };
       }),
     );
+
+    const projectHits =
+      traces.find((t) => t.name === 'project')?.hits ?? [];
+    const personalHits =
+      traces.find((t) => t.name === 'personal')?.hits ?? [];
 
     let results: SearchResult[];
     if (holders.length <= 1) {
@@ -259,7 +275,18 @@ export function createScopedQueryEngine(
 
     const personalHitCount = results.filter((r) => r.vault === 'personal')
       .length;
+    const channels = mergeChannelCounts(traces.map((t) => t.channels));
+    const channelsByVault: Record<string, Record<string, number>> = {};
+    for (const t of traces) {
+      if (t.channels && Object.keys(t.channels).length > 0) {
+        channelsByVault[t.name] = t.channels;
+      }
+    }
+    const hints = [
+      ...new Set(traces.flatMap((t) => t.hints ?? [])),
+    ];
     if (q.auditLog !== false) {
+      const hits = hitsFromSearchResults(results);
       await appendSearchQueryLog(primary.vault.auditDir, {
         kind: 'search',
         query: q.query?.trim() ?? '',
@@ -267,25 +294,38 @@ export function createScopedQueryEngine(
         type: q.type,
         limit,
         resultCount: results.length,
-        topHits: results.slice(0, 5).map((r) => ({
-          id: r.asset.id,
-          score: r.score,
-          matchedBy: r.matchedBy,
-          title: r.asset.title,
-        })),
+        topHits: hits.slice(0, 5),
+        hits,
         empty: results.length === 0,
         latencyMs: Date.now() - started,
         source: q.source ?? 'scoped-engine',
         scope,
         vaults: holders.map((h) => h.vault.root),
         personalHitCount,
+        ...(channels ? { channels } : {}),
+        ...(Object.keys(channelsByVault).length > 0
+          ? { channelsByVault }
+          : {}),
+        ...(hints.length > 0 ? { hints } : {}),
       });
     }
-    return results;
+    return {
+      hits: results,
+      ...(channels ? { channels } : {}),
+      ...(Object.keys(channelsByVault).length > 0 ? { channelsByVault } : {}),
+      ...(hints.length > 0 ? { hints } : {}),
+    };
+  }
+
+  async function scopedSearch(
+    q: SearchQuery & { scope?: SearchScope },
+  ): Promise<SearchResult[]> {
+    return (await scopedSearchDetailed(q)).hits;
   }
 
   return {
     search: scopedSearch,
+    searchDetailed: scopedSearchDetailed,
 
     async getById(id: string): Promise<KnowledgeAsset | null> {
       if (options.project) {
@@ -370,19 +410,14 @@ export function createScopedQueryEngine(
               annotatePackVault(pack, 'project', hints),
               { maxChars: opts.maxChars, detail: opts.detail },
             );
-            await appendSearchQueryLog(primary.vault.auditDir, {
-              kind: 'pack',
+            await appendScopedPackLog({
+              auditDir: primary.vault.auditDir,
+              pack: labeled,
               query: id,
               project: opts.project,
               type: opts.type,
-              resultCount: labeled.focus ? 1 : 0,
-              topHits: labeled.focus
-                ? [{ id: labeled.focus.id, score: 1, title: labeled.focus.title }]
-                : [],
-              empty: !labeled.focus,
-              latencyMs: Date.now() - started,
+              started,
               source: opts.source ?? 'scoped-pack',
-              focusId: labeled.focus?.id ?? null,
               scope,
               vaults: holders.map((h) => h.vault.root),
               personalHitCount: 0,
@@ -398,19 +433,14 @@ export function createScopedQueryEngine(
               annotatePackVault(pack, 'personal', hints),
               { maxChars: opts.maxChars, detail: opts.detail },
             );
-            await appendSearchQueryLog(primary.vault.auditDir, {
-              kind: 'pack',
+            await appendScopedPackLog({
+              auditDir: primary.vault.auditDir,
+              pack: labeled,
               query: id,
               project: opts.project,
               type: opts.type,
-              resultCount: labeled.focus ? 1 : 0,
-              topHits: labeled.focus
-                ? [{ id: labeled.focus.id, score: 1, title: labeled.focus.title }]
-                : [],
-              empty: !labeled.focus,
-              latencyMs: Date.now() - started,
+              started,
               source: opts.source ?? 'scoped-pack',
-              focusId: labeled.focus?.id ?? null,
               scope,
               vaults: holders.map((h) => h.vault.root),
               personalHitCount: 1,
@@ -421,7 +451,8 @@ export function createScopedQueryEngine(
       }
 
       // Resolve focus silently; parent writes a single pack audit line below.
-      const fused = await scopedSearch({ ...q, auditLog: false });
+      const fusedTrace = await scopedSearchDetailed({ ...q, auditLog: false });
+      const fused = fusedTrace.hits;
       if (fused.length === 0) {
         const empty = await primary.engine.pack({
           ...childPackOpts,
@@ -442,20 +473,20 @@ export function createScopedQueryEngine(
           maxChars: opts.maxChars,
           detail: opts.detail,
         });
-        await appendSearchQueryLog(primary.vault.auditDir, {
-          kind: 'pack',
+        await appendScopedPackLog({
+          auditDir: primary.vault.auditDir,
+          pack: budgeted,
           query: (opts.query ?? '').trim(),
           project: opts.project,
           type: opts.type,
-          resultCount: 0,
-          topHits: [],
-          empty: true,
-          latencyMs: Date.now() - started,
+          started,
           source: opts.source ?? 'scoped-pack',
-          focusId: null,
           scope,
           vaults: holders.map((h) => h.vault.root),
           personalHitCount: 0,
+          channels: fusedTrace.channels,
+          channelsByVault: fusedTrace.channelsByVault,
+          retrieveHints: fusedTrace.hints,
         });
         return budgeted;
       }
@@ -497,34 +528,94 @@ export function createScopedQueryEngine(
       );
       const personalHitCount = fused.filter((r) => r.vault === 'personal')
         .length;
-      await appendSearchQueryLog(primary.vault.auditDir, {
-        kind: 'pack',
+      await appendScopedPackLog({
+        auditDir: primary.vault.auditDir,
+        pack: labeled,
         query: (opts.query ?? opts.id ?? '').trim(),
         project: opts.project,
         type: opts.type,
-        resultCount: (labeled.focus ? 1 : 0) + labeled.alternatives.length,
-        topHits: [
-          ...(labeled.focus
-            ? [{ id: labeled.focus.id, score: 1, title: labeled.focus.title }]
-            : []),
-          ...labeled.alternatives.slice(0, 4).map((a) => ({
-            id: a.id,
-            score: a.score,
-            matchedBy: a.matchedBy,
-            title: a.title,
-          })),
-        ],
-        empty: !labeled.focus,
-        latencyMs: Date.now() - started,
+        started,
         source: opts.source ?? 'scoped-pack',
-        focusId: labeled.focus?.id ?? null,
         scope,
         vaults: holders.map((h) => h.vault.root),
         personalHitCount,
+        focusMatchedBy: top.matchedBy,
+        assemblyMode: 'query',
+        channels: fusedTrace.channels,
+        channelsByVault: fusedTrace.channelsByVault,
+        retrieveHints: fusedTrace.hints,
       });
       return labeled;
     },
   };
+}
+
+async function appendScopedPackLog(input: {
+  auditDir: string;
+  pack: ContextPack;
+  query: string;
+  project?: string;
+  type?: string;
+  started: number;
+  source: string;
+  scope: string;
+  vaults: string[];
+  personalHitCount: number;
+  focusMatchedBy?: SearchResult['matchedBy'];
+  assemblyMode?: 'id' | 'query' | 'empty';
+  channels?: Record<string, number>;
+  channelsByVault?: Record<string, Record<string, number>>;
+  retrieveHints?: string[];
+}): Promise<void> {
+  const hits = hitsFromPack(input.pack);
+  if (input.focusMatchedBy?.length && hits[0]) {
+    hits[0] = { ...hits[0], matchedBy: input.focusMatchedBy };
+  }
+  const assembly = assemblyFromPack(input.pack);
+  if (input.assemblyMode) assembly.mode = input.assemblyMode;
+  if (input.focusMatchedBy?.length) assembly.focusMatchedBy = input.focusMatchedBy;
+  await appendSearchQueryLog(input.auditDir, {
+    kind: 'pack',
+    query: input.query,
+    project: input.project,
+    type: input.type,
+    resultCount: (input.pack.focus ? 1 : 0) + input.pack.alternatives.length,
+    topHits: hits.slice(0, 5),
+    hits,
+    empty: !input.pack.focus,
+    latencyMs: Date.now() - input.started,
+    source: input.source,
+    focusId: input.pack.focus?.id ?? null,
+    scope: input.scope,
+    vaults: input.vaults,
+    personalHitCount: input.personalHitCount,
+    ...(input.channels
+      ? { channels: input.channels }
+      : input.pack.trace?.channels
+        ? { channels: input.pack.trace.channels }
+        : {}),
+    ...(input.channelsByVault ? { channelsByVault: input.channelsByVault } : {}),
+    ...(() => {
+      const hints = [
+        ...new Set([...(input.pack.hints ?? []), ...(input.retrieveHints ?? [])]),
+      ];
+      return hints.length > 0 ? { hints } : {};
+    })(),
+    assembly,
+  });
+}
+
+function mergeChannelCounts(
+  parts: Array<Record<string, number> | undefined>,
+): Record<string, number> | undefined {
+  const out: Record<string, number> = {};
+  for (const part of parts) {
+    if (!part) continue;
+    for (const [key, n] of Object.entries(part)) {
+      out[key] = (out[key] ?? 0) + n;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 function annotatePackVault(

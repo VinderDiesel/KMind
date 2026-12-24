@@ -58,7 +58,7 @@ Never commit: `raw/`, `index.db`, `audit/`, `diagnostics/`. Sync rides normal `g
 ## Local UI (`kmind ui`)
 
 - Package `@kmind/ui` (Vite + React + `react-force-graph-3d`) builds static assets.
-- CLI serves them on `127.0.0.1:7821` (override with `--port`) plus read-only `/api/*`.
+- CLI serves them on `127.0.0.1:7821` (override with `--port`) plus read-only `/api/*`. The **检索** tab lists `audit/search-queries` and drills into match channels, per-vault candidate counts, and pack assembly (focus / related / facets / budget / nextQueries).
 - Graph model: **ego neighborhood** (hop shells, default depth 2, node cap 150) **or vault-wide global graph** (node cap 300, prefer linked nodes). Global graph supports `scope=project|personal|fusion`: fusion folds same id/title+type nodes across both vaults (project wins, `alsoInPersonal`), colors nodes by `vault`, never invents cross-vault edges, and degrades to single-vault when personal is unavailable.
 - Health: vault dashboard (rule chips + issue list) + focus-scoped issues; problem nodes weakly highlighted.
 - Code anchors: Focus panel lists `metadata.codeAnchors`; nodes with anchors get a cool secondary bloom. Blast radius stays with Codegraph — see [ADR-003](adr/003-dual-graph-boundary.md). Coverage may flag `broken_anchor_path` / `expired_asset` (M1); symbol survival + pack `anchorImpact` are M2.
@@ -73,6 +73,8 @@ Never commit: `raw/`, `index.db`, `audit/`, `diagnostics/`. Sync rides normal `g
 | GET | `/api/graph?cap=&project=&type=&scope=` | Vault-wide graph (`scope=project|personal|fusion`; fusion folds duplicate nodes by id / title+type) |
 | GET | `/api/assets?limit=` | List recent assets |
 | GET | `/api/search?q=` | Hybrid search |
+| GET | `/api/search-queries?hours=&limit=&kind=` | Recent search/pack query logs |
+| GET | `/api/search-queries/:id` | One query log: hits, match channels, pack assembly |
 | GET | `/api/assets/:id` | Asset detail |
 | GET | `/api/ego/:id?depth=&cap=&scope=&vault=` | Ego graph (+ health flags on nodes); `vault=personal` opens personal vault, `scope=fusion` merges other-vault hop+1 neighbors (`hints: personal_no_match`) |
 | GET | `/api/ego/:id/health` | Issues touching the ego node set |

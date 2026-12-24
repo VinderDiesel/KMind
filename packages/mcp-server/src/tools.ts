@@ -479,7 +479,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'kmind_capture',
     description:
-      'Capture knowledge (write). Depth is DEFAULT — do not wait for user to ask for detail. Prefer kmind_capture_suggest first; merge accepted apply fields here. One topic per card with 实现方式+注意事项+红线 and code anchors for architecture/process. Incremental (project already has assets): MUST related/links to hub/neighbors. Overview: thin + related[] to non-shallow children. Success returns coverage + claimCompleteAllowed + protocolViolation + recentRecall — do not claim complete unless claimCompleteAllowed/coverage.complete=true (broken_anchor_path/expired_asset block; session_pollution/no_recent_recall warn only).',
+      'Capture knowledge (write). Depth is DEFAULT — do not wait for user to ask for detail. Prefer kmind_capture_suggest first; merge accepted apply fields here. New non-overview cards must start with a one-sentence conclusion, then type sections. Searchable types also need 适用场景+适用边界. Keep 实现方式+注意事项+红线 and code anchors for architecture/process. Incremental (project already has assets): MUST related/links to hub/neighbors. Overview: thin + related[] to non-shallow children. Success returns coverage + claimCompleteAllowed + protocolViolation + recentRecall — do not claim complete unless claimCompleteAllowed/coverage.complete=true (broken_anchor_path/expired_asset block; session_pollution/no_recent_recall warn only).',
     effect: 'write',
     inputSchema: {
       type: 'object',
@@ -487,7 +487,7 @@ export const MCP_TOOLS: McpToolDef[] = [
         content: {
           type: 'string',
           description:
-            'Deep single-topic body (not a TOC line). Prefer 实现方式/注意事项/红线 + ## 代码锚点. Split S0–S10 into per-stage cards.',
+            'Deep single-topic body (not a TOC line). Start with a one-sentence conclusion, then 适用场景/适用边界 when the type is searchable, plus 实现方式/注意事项/红线 + ## 代码锚点. Split S0–S10 into per-stage cards.',
         },
         type: {
           type: 'string',

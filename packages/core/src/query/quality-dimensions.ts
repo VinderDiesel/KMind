@@ -77,6 +77,7 @@ export function buildKnowledgeQualityReport(
       links: a.links,
       anchors: readAnchors(a),
       incremental: false,
+      existingCard: true,
     });
     if (!q.ok) {
       gatedFail += 1;

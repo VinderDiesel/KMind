@@ -29,6 +29,12 @@ import { isPendingMineDraft } from '../experience/auto-review.js';
 import { isCurrentView, isVisibleAt, parseAsOf } from '../lifecycle/freshness.js';
 import { loadFeatureTreeTextFromPath } from '../bootstrap/feature-tree-sync.js';
 import { enforcePackBudget } from './pack-budget.js';
+import {
+  extractCanonicalFields,
+  extractLeadSummary,
+  LEAD_SUMMARY_MAX_CHARS,
+} from '../experience/pattern-contract.js';
+import { splitSections } from '../text/sections.js';
 
 export interface BuildContextPackOptions {
   /** Exact asset id (k-YYYY-MM-DD-NNN). Wins over query when both set. */
@@ -128,12 +134,18 @@ export async function buildContextPack(
   const alternatives: ContextPack['alternatives'] = [];
   let facetHits: Awaited<ReturnType<typeof retrieve>>['hits'] = [];
   let codeContext: { files: string[]; symbols: string[] } | undefined;
+  let packMode: 'id' | 'query' | 'empty' = 'empty';
+  let focusMatchedBy: string[] | undefined;
+  let retrieveChannels: Record<string, number> | undefined;
 
   const id = options.id?.trim();
   const query = options.query?.trim() ?? '';
 
   if (id && ID_RE.test(id)) {
     focusAsset = await store.getAsset(id);
+    packMode = 'id';
+    focusMatchedBy = ['id'];
+    retrieveChannels = { id: 1 };
     if (!focusAsset) {
       return await emptyPack(query || undefined, [`Asset not found: ${id}`], {
         maxChars: options.maxChars,
@@ -145,6 +157,9 @@ export async function buildContextPack(
   } else if (query && ID_RE.test(query)) {
     focusAsset = await store.getAsset(query);
     queryEcho = query;
+    packMode = 'id';
+    focusMatchedBy = ['id'];
+    retrieveChannels = { id: 1 };
     if (!focusAsset) {
       return await emptyPack(query, [`Asset not found: ${query}`], {
         maxChars: options.maxChars,
@@ -204,6 +219,8 @@ export async function buildContextPack(
           : undefined,
     });
     hints.push(...retrieved.hints);
+    packMode = 'query';
+    retrieveChannels = retrieved.channels as Record<string, number>;
     const applicable = filterByApplicability(retrieved.hits, codeContext.files);
     if (applicable.dropped > 0) {
       hints.push(`applicability_filtered:${applicable.dropped}`);
@@ -222,6 +239,7 @@ export async function buildContextPack(
       );
     }
     focusAsset = hits[0]!.asset;
+    focusMatchedBy = hits[0]!.matchedBy;
     facetHits = hits;
     for (const h of hits.slice(1, altLimit + 1)) {
       alternatives.push({
@@ -230,6 +248,7 @@ export async function buildContextPack(
         type: h.asset.type,
         score: h.score,
         matchedBy: h.matchedBy,
+        ...(detail === 'brief' ? { summary: summarizeAsset(h.asset) } : {}),
       });
     }
     if (alternatives.length > 0) {
@@ -351,7 +370,13 @@ export async function buildContextPack(
   }
   if (detail === 'brief') {
     focus.bodyExcerpt = '';
-    for (const r of related) r.bodyExcerpt = '';
+    for (const r of related) {
+      r.bodyExcerpt = '';
+      r.tags = [];
+      r.links = [];
+      r.related = [];
+    }
+    hints.push('detail_brief_omitted_anchor_impact');
   }
 
   if (codeAnchors.length === 0 && needsAnchors(focusAsset.type)) {
@@ -371,19 +396,22 @@ export async function buildContextPack(
 
   const nextQueries: string[] | undefined =
     detail === 'brief'
-      ? (related.length > 0
-          ? related.slice(0, 2).map((r) => r.id)
-          : [focusAsset.id]
-        ).map((rid) => `kmind pack --id ${rid} --detail full`)
+      ? [
+          focusAsset.id,
+          ...related.slice(0, 2).map((r) => r.id),
+        ].map((rid) => `kmind pack --id ${rid} --detail full`)
       : undefined;
 
-  const anchorImpact = await resolveAnchorImpact(
-    store,
-    focusAsset,
-    codeAnchors,
-    options,
-    hints,
-  );
+  const anchorImpact =
+    detail === 'brief'
+      ? []
+      : await resolveAnchorImpact(
+          store,
+          focusAsset,
+          codeAnchors,
+          options,
+          hints,
+        );
 
   const route = queryEcho ? routeScenario(queryEcho) : null;
   const facets =
@@ -407,6 +435,13 @@ export async function buildContextPack(
       }));
     }
   }
+  if (detail === 'standard') {
+    focus.bodyExcerpt = assembleStandardExcerpt(
+      focusAsset,
+      bodyMax,
+      focus.matchedSections,
+    );
+  }
   if (route) hints.push(`intent:${route.intent}`);
 
   const pack = enforcePackBudget(
@@ -428,6 +463,13 @@ export async function buildContextPack(
       problemStatus,
       related,
       hints,
+      trace: {
+        mode: packMode,
+        ...(focusMatchedBy?.length ? { focusMatchedBy } : {}),
+        ...(retrieveChannels && Object.keys(retrieveChannels).length > 0
+          ? { channels: retrieveChannels }
+          : {}),
+      },
     }),
     { maxChars: options.maxChars, detail },
   );
@@ -671,6 +713,16 @@ function toBrief(
   const parsedApplicability = include.includeApplicability
     ? ApplicabilitySchema.safeParse(asset.metadata?.applicability)
     : null;
+  const fields = extractCanonicalFields(asset.body, asset.type);
+  const scenario =
+    (typeof asset.metadata?.scenario === 'string' &&
+      asset.metadata.scenario.trim()) ||
+    fields.scenario;
+  const boundary =
+    (typeof asset.metadata?.boundary === 'string' &&
+      asset.metadata.boundary.trim()) ||
+    fields.boundary;
+  const verification = fields.verification;
   return {
     id: asset.id,
     title: asset.title,
@@ -679,7 +731,16 @@ function toBrief(
     status: asset.status,
     confidence: asset.confidence,
     bodyExcerpt: truncate(asset.body, maxChars),
-    ...(include.includeSummary ? { summary: summarizeBody(asset.body) } : {}),
+    ...(include.includeSummary ? { summary: summarizeAsset(asset) } : {}),
+    ...(include.includeSummary && scenario
+      ? { scenario: truncate(scenario, 500) }
+      : {}),
+    ...(include.includeSummary && boundary
+      ? { boundary: truncate(boundary, 1000) }
+      : {}),
+    ...(include.includeSummary && verification
+      ? { verification: truncate(verification, 500) }
+      : {}),
     ...(parsedApplicability?.success
       ? { applicability: parsedApplicability.data }
       : {}),
@@ -689,25 +750,69 @@ function toBrief(
   };
 }
 
-/** First-section summary (before first `##`), capped 160 chars. */
-function summarizeBody(body: string): string {
-  const text = body.trim();
-  const idx = text.search(/^##\s/m);
-  const head = (idx >= 0 ? text.slice(0, idx) : text).trim();
-  const stripped = head
+/** Prefer metadata/lead conclusion, then first-section fallback, capped 160. */
+function summarizeAsset(asset: KnowledgeAsset): string {
+  const meta =
+    typeof asset.metadata?.summary === 'string'
+      ? asset.metadata.summary.trim()
+      : '';
+  const lead = extractLeadSummary(asset.body);
+  const fallback = asset.body
     .split('\n')
     .filter((line) => !/^#{1,6}\s/.test(line.trim()))
     .join(' ')
     .replace(/\s+/g, ' ')
     .trim();
-  const fallback = text
-    .split('\n')
-    .filter((line) => !/^#{1,6}\s/.test(line.trim()))
-    .join(' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  const base = stripped || fallback;
-  return base.length <= 160 ? base : `${base.slice(0, 160)}…`;
+  const base = meta || lead || fallback;
+  return base.length <= LEAD_SUMMARY_MAX_CHARS
+    ? base
+    : `${base.slice(0, LEAD_SUMMARY_MAX_CHARS)}…`;
+}
+
+const STANDARD_HEADING_ORDER = [
+  '适用场景',
+  '适用边界',
+  '实现方式',
+  '正确做法',
+  '现象',
+  '根因',
+  '验证方式',
+  '定义',
+  '症状',
+  '结果',
+  '事件概述',
+];
+
+/** Assemble a standard excerpt from stable sections instead of a head截断. */
+function assembleStandardExcerpt(
+  asset: KnowledgeAsset,
+  maxChars: number,
+  matched?: Array<{ heading: string; excerpt: string }>,
+): string {
+  const sections = splitSections(asset.body);
+  if (sections.length < 2) return truncate(asset.body, maxChars);
+  const used = new Set<string>();
+  const parts: string[] = [];
+  const lead = extractLeadSummary(asset.body);
+  if (lead) parts.push(lead);
+
+  const pushSection = (heading: string, text: string): void => {
+    const key = heading.trim();
+    if (!key || used.has(key) || !text.trim()) return;
+    used.add(key);
+    parts.push(`## ${key}\n${text.trim()}`);
+  };
+
+  for (const heading of STANDARD_HEADING_ORDER) {
+    const hit = sections.find((s) => s.heading === heading);
+    if (hit) pushSection(hit.heading, hit.text);
+  }
+  for (const section of matched ?? []) {
+    const hit = sections.find((s) => s.heading === section.heading);
+    pushSection(section.heading, hit?.text ?? section.excerpt);
+  }
+  const assembled = parts.join('\n\n').trim();
+  return assembled ? truncate(assembled, maxChars) : truncate(asset.body, maxChars);
 }
 
 function truncate(s: string, n: number): string {

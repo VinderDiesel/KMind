@@ -6,9 +6,19 @@ import type { FreshnessJudge } from '@kmind/freshness-judge';
 import type { Vault } from '../storage/vault.js';
 import { SqliteStore } from '../storage/sqlite-store.js';
 import { appendSearchQueryLog } from '../observability/search-query-log.js';
+import {
+  assemblyFromPack,
+  hitsFromPack,
+  hitsFromSearchResults,
+} from './query-log.js';
 import { graphQuery } from './graph.js';
 import { retrieve } from './retrieve.js';
-import type { QueryEngine, SearchQuery, SearchResult } from './types.js';
+import type {
+  QueryEngine,
+  SearchQuery,
+  SearchResult,
+  SearchTrace,
+} from './types.js';
 import type { Embedder } from '../embedding/types.js';
 import { resolveVaultEmbedder } from '../embedding/resolve.js';
 import { backfillMissingVectors } from '../embedding/index-vectors.js';
@@ -141,72 +151,87 @@ export function createQueryEngine(
     learnedAt = Date.now();
     return learned;
   };
-  return {
-    async search(q: SearchQuery): Promise<SearchResult[]> {
-      const started = Date.now();
-      const limit = q.limit ?? 10;
-      const trimmed = q.query?.trim() ?? '';
-      let results: SearchResult[] = [];
-      try {
-        const runtime = await loadFreshnessRuntime(vault);
-        const judge = q.judge !== undefined ? q.judge : (options?.judge !== undefined ? options.judge : runtime.judge);
-        const now = new Date();
-        const asOf = q.asOf ? parseAsOf(q.asOf) : undefined;
-        if (KnowledgeAssetIdPattern.test(trimmed)) {
-          const exact = await store.getAsset(trimmed);
-          if (exact) {
-            const superseded = await store.listSupersededIds([exact.id], asOf);
-            const visible = asOf
-              ? isVisibleAt(exact, asOf, superseded)
-              : isCurrentView(exact, now, superseded);
-            results = [
-              {
-                asset: exact,
-                score: 1,
-                matchedBy: ['id'],
-                stale: !visible,
-              },
-            ];
-            return results;
-          }
-        }
-        const { embedder } = await vectors.ensure();
-        const ranking = await learnedRanking();
-        const retrieved = await retrieve(store, {
-          ...q,
-          limit,
-          embedder,
-          filterStale: runtime.filterStale,
-          judge,
-          modelConfidence: runtime.modelConfidence,
-          ...(ranking.weights ? { weights: ranking.weights } : {}),
-          extraTerms: expandWithSynonyms(trimmed, ranking.synonyms),
-          priors: [ranking.prior],
-        });
-        results = retrieved.hits;
-        return results;
-      } finally {
-        if (q.auditLog !== false) {
-          await appendSearchQueryLog(vault.auditDir, {
-            kind: 'search',
-            query: trimmed,
-            project: q.project,
-            type: q.type,
-            limit,
-            resultCount: results.length,
-            topHits: results.slice(0, 5).map((r) => ({
-              id: r.asset.id,
-              score: r.score,
-              matchedBy: r.matchedBy,
-              title: r.asset.title,
-            })),
-            empty: results.length === 0,
-            latencyMs: Date.now() - started,
-            source: q.source ?? 'engine',
-          });
+  async function searchDetailed(q: SearchQuery): Promise<SearchTrace> {
+    const started = Date.now();
+    const limit = q.limit ?? 10;
+    const trimmed = q.query?.trim() ?? '';
+    let results: SearchResult[] = [];
+    let channels: Record<string, number> | undefined;
+    let retrieveHints: string[] | undefined;
+    try {
+      const runtime = await loadFreshnessRuntime(vault);
+      const judge = q.judge !== undefined ? q.judge : (options?.judge !== undefined ? options.judge : runtime.judge);
+      const now = new Date();
+      const asOf = q.asOf ? parseAsOf(q.asOf) : undefined;
+      if (KnowledgeAssetIdPattern.test(trimmed)) {
+        const exact = await store.getAsset(trimmed);
+        if (exact) {
+          const superseded = await store.listSupersededIds([exact.id], asOf);
+          const visible = asOf
+            ? isVisibleAt(exact, asOf, superseded)
+            : isCurrentView(exact, now, superseded);
+          results = [
+            {
+              asset: exact,
+              score: 1,
+              matchedBy: ['id'],
+              stale: !visible,
+            },
+          ];
+          channels = { id: 1 };
+          retrieveHints = ['id_lookup'];
+          return { hits: results, channels, hints: retrieveHints };
         }
       }
+      const { embedder } = await vectors.ensure();
+      const ranking = await learnedRanking();
+      const retrieved = await retrieve(store, {
+        ...q,
+        limit,
+        embedder,
+        filterStale: runtime.filterStale,
+        judge,
+        modelConfidence: runtime.modelConfidence,
+        ...(ranking.weights ? { weights: ranking.weights } : {}),
+        extraTerms: expandWithSynonyms(trimmed, ranking.synonyms),
+        priors: [ranking.prior],
+      });
+      results = retrieved.hits;
+      channels = retrieved.channels as Record<string, number>;
+      retrieveHints = retrieved.hints;
+      return {
+        hits: results,
+        ...(channels ? { channels } : {}),
+        ...(retrieveHints?.length ? { hints: retrieveHints } : {}),
+      };
+    } finally {
+      if (q.auditLog !== false) {
+        const hits = hitsFromSearchResults(results);
+        await appendSearchQueryLog(vault.auditDir, {
+          kind: 'search',
+          query: trimmed,
+          project: q.project,
+          type: q.type,
+          limit,
+          resultCount: results.length,
+          topHits: hits.slice(0, 5),
+          hits,
+          empty: results.length === 0,
+          latencyMs: Date.now() - started,
+          source: q.source ?? 'engine',
+          ...(channels ? { channels } : {}),
+          ...(retrieveHints?.length ? { hints: retrieveHints } : {}),
+        });
+      }
+    }
+  }
+
+  return {
+    async search(q: SearchQuery): Promise<SearchResult[]> {
+      return (await searchDetailed(q)).hits;
     },
+
+    searchDetailed,
 
     async getById(id: string): Promise<KnowledgeAsset | null> {
       return store.getAsset(id);
@@ -316,17 +341,8 @@ export function createQueryEngine(
         packCache.set(cacheKey, { version: store.dataVersion(), pack });
       }
       const queryEcho = (opts.query ?? opts.id ?? pack.query ?? '').trim();
-      const topHits = [
-        ...(pack.focus
-          ? [{ id: pack.focus.id, score: 1, title: pack.focus.title }]
-          : []),
-        ...pack.alternatives.slice(0, 4).map((a) => ({
-          id: a.id,
-          score: a.score,
-          matchedBy: a.matchedBy,
-          title: a.title,
-        })),
-      ];
+      const hits = hitsFromPack(pack);
+      const assembly = assemblyFromPack(pack);
       if (opts.auditLog !== false) {
         await appendSearchQueryLog(vault.auditDir, {
           kind: 'pack',
@@ -334,11 +350,16 @@ export function createQueryEngine(
           project: opts.project,
           type: opts.type,
           resultCount: (pack.focus ? 1 : 0) + pack.alternatives.length,
-          topHits,
+          topHits: hits.slice(0, 5),
+          hits,
           empty: !pack.focus,
           latencyMs: Date.now() - started,
           source: opts.source ?? 'engine',
           focusId: pack.focus?.id ?? null,
+          cacheHit,
+          ...(pack.trace?.channels ? { channels: pack.trace.channels } : {}),
+          ...(pack.hints.length > 0 ? { hints: pack.hints } : {}),
+          assembly,
         });
       }
       return pack;
@@ -346,4 +367,4 @@ export function createQueryEngine(
   };
 }
 
-export type { QueryEngine, SearchQuery, SearchResult };
+export type { QueryEngine, SearchQuery, SearchResult, SearchTrace };

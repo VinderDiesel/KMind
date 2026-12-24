@@ -20,10 +20,11 @@ import {
 } from './api';
 import { GraphView } from './GraphView';
 import { StatsPanel, type StatsScope } from './StatsPanel';
+import { SearchQueryPanel } from './SearchQueryPanel';
 import { FocusMarkdown } from './FocusMarkdown';
 import { RELATION_COLOR, RELATION_LEGEND } from './relationColors';
 
-type ViewMode = 'ego' | 'global' | 'stats';
+type ViewMode = 'ego' | 'global' | 'stats' | 'queries';
 type HudTab = 'read' | 'extend' | 'health';
 
 function readFocusFromUrl(): string | null {
@@ -414,6 +415,16 @@ export function App() {
           >
             统计
           </button>
+          <button
+            type="button"
+            className={mode === 'queries' ? 'active' : ''}
+            onClick={() => {
+              setMode('queries');
+              setShowGraph(false);
+            }}
+          >
+            检索
+          </button>
         </div>
         <div className="search-shell">
           <span className="search-prefix" aria-hidden>
@@ -559,11 +570,13 @@ export function App() {
 
       <div
         className={
-          mode === 'stats'
-            ? 'stage stage-stats'
-            : mode === 'ego' && focusAsset && !showGraph
-              ? 'stage stage-compact'
-              : 'stage'
+          mode === 'queries'
+            ? 'stage stage-queries'
+            : mode === 'stats'
+              ? 'stage stage-stats'
+              : mode === 'ego' && focusAsset && !showGraph
+                ? 'stage stage-compact'
+                : 'stage'
         }
       >
         {mode === 'stats' ? (
@@ -571,6 +584,12 @@ export function App() {
             graph={graph}
             scope={scope}
             onScopeChange={setScope}
+            onOpenAsset={(id) => {
+              enterEgo(id);
+            }}
+          />
+        ) : mode === 'queries' ? (
+          <SearchQueryPanel
             onOpenAsset={(id) => {
               enterEgo(id);
             }}
@@ -621,7 +640,7 @@ export function App() {
         )}
       </div>
 
-      {mode !== 'stats' && (
+      {mode !== 'stats' && mode !== 'queries' && (
         <aside
           className="hud"
           aria-label={mode === 'global' ? '全库巡检面板' : '阅读与延伸面板'}

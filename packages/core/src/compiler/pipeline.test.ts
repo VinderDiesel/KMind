@@ -9,6 +9,8 @@ import { loadOntology } from '../ontology/ontology-loader.js';
 import { createPipeline } from './pipeline.js';
 
 const QUALITY_BODY = `
+手工编译 manual raw 时按质量闸拦截过短或不合契约的正文。
+
 ## 适用场景
 手工编译 manual raw，且卡片类型是可迁移 best_practice 时。
 

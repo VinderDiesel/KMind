@@ -99,7 +99,7 @@ export async function confirmExperienceDrafts(
       continue;
     }
 
-    const patternMeta = patternMetadataFromContent(asset.body);
+    const patternMeta = patternMetadataFromContent(asset.body, asset.type);
     const next: KnowledgeAsset = {
       ...asset,
       status: 'reviewed',

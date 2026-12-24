@@ -291,3 +291,77 @@ export function fetchIngest(): Promise<IngestReport> {
 export function fetchPlugins(): Promise<PluginsReport> {
   return getJson('/api/plugins');
 }
+
+export interface SearchQueryLogHit {
+  id: string;
+  score: number;
+  matchedBy?: string[];
+  title?: string;
+  vault?: string;
+  role?: 'focus' | 'alternative' | 'related' | 'facet' | 'result';
+}
+
+export interface SearchQueryLogAssembly {
+  mode: 'id' | 'query' | 'empty';
+  detail?: 'brief' | 'standard' | 'full';
+  intent?: string;
+  focusId?: string | null;
+  focusMatchedBy?: string[];
+  alternativeIds?: string[];
+  relatedIds?: string[];
+  facetTypes?: string[];
+  neighborhoodCount?: number;
+  hints?: string[];
+  nextQueries?: string[];
+  budget?: {
+    maxChars: number;
+    usedChars: number;
+    truncated: boolean;
+    truncatedSections: string[];
+    stopReason: string;
+  };
+}
+
+export interface SearchQueryLogEntry {
+  id?: string;
+  kind: 'search' | 'pack';
+  query: string;
+  project?: string;
+  type?: string;
+  limit?: number;
+  resultCount: number;
+  topHits: SearchQueryLogHit[];
+  hits?: SearchQueryLogHit[];
+  empty: boolean;
+  latencyMs: number;
+  source?: string;
+  cacheHit?: boolean;
+  focusId?: string | null;
+  scope?: string;
+  vaults?: string[];
+  personalHitCount?: number;
+  channels?: Record<string, number>;
+  channelsByVault?: Record<string, Record<string, number>>;
+  hints?: string[];
+  assembly?: SearchQueryLogAssembly;
+  timestamp: string;
+}
+
+/** List recent search/pack query logs. */
+export function fetchSearchQueries(options?: {
+  hours?: number;
+  limit?: number;
+  kind?: 'search' | 'pack';
+}): Promise<{ count: number; queries: SearchQueryLogEntry[] }> {
+  const params = new URLSearchParams();
+  if (options?.hours) params.set('hours', String(options.hours));
+  if (options?.limit) params.set('limit', String(options.limit));
+  if (options?.kind) params.set('kind', options.kind);
+  const qs = params.toString();
+  return getJson(`/api/search-queries${qs ? `?${qs}` : ''}`);
+}
+
+/** Fetch one search/pack query log. */
+export function fetchSearchQuery(id: string): Promise<SearchQueryLogEntry> {
+  return getJson(`/api/search-queries/${encodeURIComponent(id)}`);
+}

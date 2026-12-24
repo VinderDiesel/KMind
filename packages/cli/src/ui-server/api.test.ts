@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createKnowledgeAsset, resetFactoryCounters } from '@kmind/shared';
-import { createVault, SqliteStore } from '@kmind/core';
+import { appendSearchQueryLog, createVault, SqliteStore } from '@kmind/core';
 
 // Platform verify subprocesses must never run from UI poll routes.
 vi.mock('node:child_process', () => ({
@@ -70,6 +70,59 @@ describe('handleUiApi', () => {
     expect(res.status).toBe(200);
     const body = res.body as { results: Array<{ id: string }> };
     expect(body.results.length).toBe(2);
+  });
+
+  it('given stored query log when GET /api/search-queries then lists and drills down', async () => {
+    await appendSearchQueryLog(vault.auditDir, {
+      kind: 'search',
+      query: 'advisory',
+      resultCount: 1,
+      topHits: [
+        {
+          id: 'k-2026-01-01-001',
+          score: 0.8,
+          matchedBy: ['fulltext'],
+          title: 'advisory lock',
+        },
+      ],
+      hits: [
+        {
+          id: 'k-2026-01-01-001',
+          score: 0.8,
+          matchedBy: ['fulltext'],
+          title: 'advisory lock',
+          role: 'result',
+        },
+      ],
+      empty: false,
+      latencyMs: 4,
+      source: 'ui',
+      channels: { fulltext: 1 },
+    });
+    const listed = await handleUiApi(
+      { vault, store },
+      'GET',
+      '/api/search-queries',
+      new URLSearchParams({ hours: '24' }),
+    );
+    expect(listed.status).toBe(200);
+    const body = listed.body as {
+      queries: Array<{ id: string; query: string }>;
+    };
+    expect(body.queries[0]?.query).toBe('advisory');
+    const detail = await handleUiApi(
+      { vault, store },
+      'GET',
+      `/api/search-queries/${encodeURIComponent(body.queries[0]!.id)}`,
+      new URLSearchParams(),
+    );
+    expect(detail.status).toBe(200);
+    const row = detail.body as {
+      channels?: { fulltext?: number };
+      hits?: Array<{ matchedBy?: string[] }>;
+    };
+    expect(row.channels?.fulltext).toBe(1);
+    expect(row.hits?.[0]?.matchedBy).toEqual(['fulltext']);
   });
 
   it('given search when GET then returns hits', async () => {

@@ -13,6 +13,8 @@ import {
 } from '../../packages/core/src/index.js';
 
 const QUALITY_BODY = `
+初始化后编译 manual raw，并用场景词检索到刚写入的卡。
+
 ## 适用场景
 初始化 vault 后首次编译 manual raw 并检索时。
 

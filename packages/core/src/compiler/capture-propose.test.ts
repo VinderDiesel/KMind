@@ -9,6 +9,17 @@ import {
 } from './capture-propose.js';
 
 const QUALITY_BODY = `
+两阶段 capture 先落提案，确认后再提交入库。
+
+## 适用场景
+需要先审阅提案再写入知识卡，且调用方走 capture-propose 时。
+
+## 适用边界
+只覆盖 propose/commit 字段；不覆盖直接 capture。
+
+## 验证方式
+运行 \`pnpm test packages/core/src/compiler/capture-propose.test.ts\`，确认 commit 后提案不可复用。
+
 ## 实现方式
 1. step one with enough detail for the quality gate length budget.
 2. step two continues the implementation narrative with concrete paths.

@@ -8,6 +8,8 @@ import { SqliteStore } from '../storage/sqlite-store.js';
 import { confirmExperienceDrafts } from './confirm-drafts.js';
 
 const GOOD_BODY = `
+中文查询为空时先核分词，确认目标卡能进入检索前 5。
+
 ## 适用场景
 中文查询返回空，需要先核对全文分词而不是先加向量。
 

@@ -81,9 +81,9 @@ async function draftWithLlm(
     '只输出 JSON 对象，字段: title, type, content, language, industry, confidence。',
     'type 只能是: pitfall, problem_solution, best_practice, tool_usage, code_snippet 之一。',
     'title 必须是场景化短句（如「多独立请求并行化：消除串行 await 瀑布」），禁止「仓库名 + commit 摘要」流水账，禁止只写文件名。',
-    'content 必须是 Markdown，且按顺序包含这些 H2：',
-    '## 适用场景（触发条件：何时套用）',
-    '## 适用边界（何时不能套用）',
+    'content 必须是 Markdown：首个 ## 之前先写不超过 160 字的一句话结论，然后按顺序包含这些 H2：',
+    '## 适用场景',
+    '## 适用边界',
     '## 实现方式 / ## 注意事项 / ## 红线规避',
     '必须含 ## 验证方式，写可核对的命令、指标或前后对比；禁止「待补充」。',
     '从 diff 抽象可迁移模式；禁止编造 diff 中没有的路径或符号；不确定就降低 confidence。',
@@ -150,6 +150,8 @@ function draftWithRules(
   const title = scenarioTitle(subject, type);
 
   const content = [
+    `${title}：${scenarioHint}`.slice(0, 160),
+    '',
     '## 适用场景',
     scenarioHint,
     '',
