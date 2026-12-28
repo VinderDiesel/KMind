@@ -7,6 +7,7 @@ export {
   type McpHttpOptions,
   type McpHttpServer,
   type McpRuntime,
+  type McpSdkServerOptions,
   type Vault,
 } from './server.js';
 export { MCP_TOOLS, type McpToolDef, type ToolEffect } from './tools.js';

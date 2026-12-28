@@ -620,6 +620,73 @@ describe('platforms module', () => {
       expect(prAfter.mcpServers.kmind).toBeUndefined();
     });
 
+    it('given cursor with repoRoot when install then writes only the unpinned global config', async () => {
+      await fs.mkdir(path.join(home, '.cursor'), { recursive: true });
+      const result = await installPlatform('cursor', repoOpts());
+
+      expect(result.mcpResults).toHaveLength(1);
+      const g = JSON.parse(
+        await fs.readFile(path.join(home, '.cursor', 'mcp.json'), 'utf8'),
+      ) as { mcpServers: { kmind: { args: string[] } } };
+      expect(g.mcpServers.kmind.args).not.toContain('--vault');
+      await expect(fs.access(path.join(repo, '.cursor', 'mcp.json'))).rejects.toThrow();
+    });
+
+    it('given kmind-written cursor project pin when install again then removes it and keeps other servers', async () => {
+      await fs.mkdir(path.join(home, '.cursor'), { recursive: true });
+      const projectPath = path.join(repo, '.cursor', 'mcp.json');
+      await fs.mkdir(path.dirname(projectPath), { recursive: true });
+      await fs.writeFile(
+        projectPath,
+        JSON.stringify({
+          mcpServers: {
+            kmind: { command: 'node', args: ['/x.js', '--vault', path.join(repo, '.kmind-knowledge'), 'mcp-serve'] },
+            other: { command: 'other-mcp' },
+          },
+        }),
+        'utf8',
+      );
+      await upsertPluginLedgerEntry(
+        {
+          id: 'cursor',
+          label: 'Cursor',
+          kind: 'config-inject',
+          installedAt: new Date().toISOString(),
+          files: [{ path: projectPath, keysWritten: ['mcpServers', 'kmind'] }],
+          skillsDirs: [],
+          sessionSources: [],
+        },
+        { homedir: home },
+      );
+
+      const result = await installPlatform('cursor', repoOpts());
+
+      const pr = JSON.parse(await fs.readFile(projectPath, 'utf8')) as {
+        mcpServers: Record<string, unknown>;
+      };
+      expect(pr.mcpServers.kmind).toBeUndefined();
+      expect(pr.mcpServers.other).toBeDefined();
+      expect(result.removedStale).toEqual([projectPath]);
+      const ledger = await loadPluginLedger({ homedir: home });
+      expect(ledger.installed.cursor!.files.map((f) => f.path)).not.toContain(projectPath);
+    });
+
+    it('given user-written cursor project kmind entry when install then leaves it untouched', async () => {
+      await fs.mkdir(path.join(home, '.cursor'), { recursive: true });
+      const projectPath = path.join(repo, '.cursor', 'mcp.json');
+      await fs.mkdir(path.dirname(projectPath), { recursive: true });
+      const userEntry = { command: 'node', args: ['/mine.js', 'mcp-serve'] };
+      await fs.writeFile(projectPath, JSON.stringify({ mcpServers: { kmind: userEntry } }), 'utf8');
+
+      const result = await installPlatform('cursor', repoOpts());
+
+      const pr = JSON.parse(await fs.readFile(projectPath, 'utf8')) as {
+        mcpServers: Record<string, unknown>;
+      };
+      expect(pr.mcpServers.kmind).toEqual(userEntry);
+      expect(result.removedStale).toEqual([]);
+    });
+
     it('given claude-code without repoRoot when install then throws no target', async () => {
       await expect(
         installPlatform('claude-code', {

@@ -43,6 +43,7 @@ export interface InstallTarget {
  * Project-only descriptors (e.g. claude-code `.mcp.json`) yield [] without repoRoot.
  * When both scopes resolve to the same file, the project scope wins (the file
  * lives inside the repo and must pin the project vault).
+ * `clientRoots` descriptors with a global path skip the project target.
  */
 export function resolveInstallTargets(
   descriptor: PlatformDescriptor,
@@ -55,16 +56,27 @@ export function resolveInstallTargets(
       scope: 'global',
     });
   }
-  if (descriptor.install.projectMcpConfigPath && options.repoRoot) {
-    const p = path.join(
-      path.resolve(options.repoRoot),
-      descriptor.install.projectMcpConfigPath,
-    );
+  const p = projectMcpTargetPath(descriptor, options.repoRoot);
+  if (p && !skipsProjectTarget(descriptor)) {
     const existing = out.find((t) => t.path === p);
     if (existing) existing.scope = 'project';
     else out.push({ path: p, scope: 'project' });
   }
   return out;
+}
+
+/** Absolute repo-local MCP config path, or null without repoRoot / project path. */
+export function projectMcpTargetPath(
+  descriptor: PlatformDescriptor,
+  repoRoot?: string,
+): string | null {
+  if (!descriptor.install.projectMcpConfigPath || !repoRoot) return null;
+  return path.join(path.resolve(repoRoot), descriptor.install.projectMcpConfigPath);
+}
+
+/** Global entry follows client roots, so a project-level kmind entry is redundant. */
+export function skipsProjectTarget(descriptor: PlatformDescriptor): boolean {
+  return Boolean(descriptor.install.clientRoots && descriptor.install.mcpConfigPath);
 }
 
 export interface MergeMcpResult {

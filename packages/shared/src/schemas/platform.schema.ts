@@ -50,6 +50,14 @@ export const PlatformInstallSchema = z
      * Written when the installer receives a `repoRoot`.
      */
     projectMcpConfigPath: z.string().min(1).optional(),
+    /**
+     * Client sends MCP workspace roots (`roots/list`) to stdio servers, so the
+     * unpinned global entry already follows the open project. With
+     * `mcpConfigPath` set, no project-level kmind entry is written and one
+     * kmind wrote earlier is removed (avoids a duplicate server). The project
+     * path still marks the platform as repo-aware (rules injection, detect).
+     */
+    clientRoots: z.boolean().optional(),
     format: PlatformConfigFormatEnum,
     /** Dot-path segments to the MCP servers map (e.g. ["mcpServers"] or ["mcp","servers"]). */
     mcpKeyPath: z.array(z.string().min(1)).min(1).optional(),

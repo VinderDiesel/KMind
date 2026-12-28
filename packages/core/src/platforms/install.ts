@@ -13,8 +13,10 @@ import {
   mergePlatformMcpConfig,
   mergeCordisPatchConfig,
   removeCordisPatchEntry,
+  projectMcpTargetPath,
   removeMcpKeys,
   resolveInstallTargets,
+  skipsProjectTarget,
   type CordisServerConfig,
   type MergeCordisResult,
   type MergeMcpResult,
@@ -55,6 +57,8 @@ export interface InstallPlatformResult {
   skillsCopied: string[];
   ledgerEntry: PluginLedgerEntry;
   skippedDuplicate: boolean;
+  /** Project configs whose kmind-written entry was removed (`clientRoots`). */
+  removedStale: string[];
 }
 
 /**
@@ -79,6 +83,7 @@ export async function installPlatform(
     entryId?: string;
   }> = [];
   const createdDirs: string[] = [];
+  const removedStale: string[] = [];
 
   try {
     const mcpResults: Array<MergeMcpResult | MergeCordisResult> = [];
@@ -158,6 +163,19 @@ export async function installPlatform(
             }),
           );
         }
+
+        const stalePath = projectMcpTargetPath(descriptor, options.repoRoot);
+        const staleFile = stalePath
+          ? priorLedger.installed[id]?.files.find(
+              (f) => path.resolve(f.path) === path.resolve(stalePath),
+            )
+          : undefined;
+        if (stalePath && staleFile && skipsProjectTarget(descriptor)) {
+          if (!options.dryRun) {
+            await removeMcpKeys(stalePath, descriptor.install.format, staleFile.keysWritten);
+          }
+          removedStale.push(stalePath);
+        }
       }
       for (const mcp of mcpResults) {
         if (mcp.wrote) {
@@ -230,6 +248,7 @@ export async function installPlatform(
       ledgerEntry,
       skippedDuplicate:
         mcpResults.length > 0 && mcpResults.every((r) => r.skippedDuplicate),
+      removedStale,
     };
   } catch (err) {
     if (!options.dryRun) {

@@ -5,6 +5,8 @@ install:
   kind: config-inject
   mcpConfigPath: "~/.cursor/mcp.json"
   projectMcpConfigPath: ".cursor/mcp.json"
+  # Cursor sends MCP roots: the global entry follows the open project.
+  clientRoots: true
   format: json
   mcpKeyPath: ["mcpServers"]
 sessions:

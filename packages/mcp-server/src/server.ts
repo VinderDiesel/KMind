@@ -1,15 +1,18 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { fileURLToPath } from 'node:url';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
+  RootsListChangedNotificationSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import {
   createQueryEngine,
   createScopedQueryEngine,
   createVault,
+  findProjectVault,
   resolveVaultRoot,
   resolvePersonalVaultRoot,
   PROJECT_VAULT_DIRNAME,
@@ -112,14 +115,76 @@ export async function createMcpRuntime(vaultRoot?: string): Promise<McpRuntime> 
   };
 }
 
+export interface McpSdkServerOptions {
+  /**
+   * Re-resolve the vault from the client's workspace roots (MCP `roots/list`)
+   * after initialize and on `roots/list_changed`. Lets one global MCP entry
+   * serve whichever project the IDE window has open, even when the client
+   * spawns the server outside the workspace. Ignored when the client does not
+   * advertise the `roots` capability; never use together with an explicit pin.
+   */
+  followClientRoots?: boolean;
+}
+
+const ROOTS_TIMEOUT_MS = 5_000;
+
+/**
+ * Vault for the client's workspace roots: first root inside a project vault,
+ * otherwise the personal vault. Null when the client exposes no file roots.
+ */
+async function vaultRootFromClientRoots(server: Server): Promise<string | null> {
+  if (!server.getClientCapabilities()?.roots) return null;
+  const { roots } = await server.listRoots(undefined, { timeout: ROOTS_TIMEOUT_MS });
+  const dirs = roots
+    .map((r) => r.uri)
+    .filter((uri) => uri.startsWith('file:'))
+    .map((uri) => fileURLToPath(uri));
+  if (dirs.length === 0) return null;
+  for (const dir of dirs) {
+    const project = await findProjectVault(dir);
+    if (project) return project;
+  }
+  return resolvePersonalVaultRoot();
+}
+
 /**
  * Build an MCP SDK Server wired to KMind tools.
  */
-export function createMcpSdkServer(runtime: McpRuntime): Server {
+export function createMcpSdkServer(
+  runtime: McpRuntime,
+  options: McpSdkServerOptions = {},
+): Server {
   const server = new Server(
     { name: 'kmind', version: '0.1.0' },
     { capabilities: { tools: {} } },
   );
+
+  let current = runtime;
+  let rootsSync: Promise<void> = Promise.resolve();
+  if (options.followClientRoots) {
+    const runtimes = new Map<string, McpRuntime>([[runtime.vault.root, runtime]]);
+    const syncFromRoots = (): void => {
+      rootsSync = rootsSync
+        .then(async () => {
+          const root = await vaultRootFromClientRoots(server);
+          if (!root || root === current.vault.root) return;
+          let next = runtimes.get(root);
+          if (!next) {
+            next = await createMcpRuntime(root);
+            runtimes.set(root, next);
+          }
+          current = next;
+        })
+        .catch((err: unknown) => {
+          const message = err instanceof Error ? err.message : String(err);
+          process.stderr.write(`[kmind] roots sync failed, keep ${current.vault.root}: ${message}\n`);
+        });
+    };
+    server.oninitialized = syncFromRoots;
+    server.setNotificationHandler(RootsListChangedNotificationSchema, async () => {
+      syncFromRoots();
+    });
+  }
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: MCP_TOOLS.map(({ name, description, inputSchema }) => ({
@@ -130,17 +195,19 @@ export function createMcpSdkServer(runtime: McpRuntime): Server {
   }));
 
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
+    await rootsSync;
+    const rt = current;
     return handleToolCall(
       req.params.name,
       req.params.arguments as Record<string, unknown>,
       {
-        vault: runtime.vault,
-        engine: runtime.engine,
-        store: runtime.store,
-        autoApprove: runtime.config.mcp.autoApprove,
-        personalVaultPath: runtime.personalVaultPath,
-        projectVaultPath: runtime.projectVaultPath,
-        personalVaultAvailable: runtime.personalVaultAvailable,
+        vault: rt.vault,
+        engine: rt.engine,
+        store: rt.store,
+        autoApprove: rt.config.mcp.autoApprove,
+        personalVaultPath: rt.personalVaultPath,
+        projectVaultPath: rt.projectVaultPath,
+        personalVaultAvailable: rt.personalVaultAvailable,
       },
     );
   });
@@ -150,10 +217,11 @@ export function createMcpSdkServer(runtime: McpRuntime): Server {
 
 /**
  * Start KMind MCP server over stdio (IDE default).
+ * Without an explicit `--vault`, follows the client's workspace roots.
  */
 export async function startMcpServer(vaultRoot?: string): Promise<void> {
   const runtime = await createMcpRuntime(vaultRoot);
-  const server = createMcpSdkServer(runtime);
+  const server = createMcpSdkServer(runtime, { followClientRoots: !vaultRoot });
   const transport = new StdioServerTransport();
   await server.connect(transport);
 }
