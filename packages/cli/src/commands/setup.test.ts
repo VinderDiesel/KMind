@@ -71,7 +71,7 @@ describe('cmdSetup', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('given git repo when setup then creates project vault and leaves cursor mcp unpinned', async () => {
+  it('given git repo when setup then creates project vault and pins cursor project mcp', async () => {
     const origWrite = process.stdout.write.bind(process.stdout);
     process.stdout.write = (() => true) as typeof process.stdout.write;
     try {
@@ -89,14 +89,15 @@ describe('cmdSetup', () => {
     const mcp = JSON.parse(readFileSync(mcpPath, 'utf8')) as {
       mcpServers: { kmind: { args: string[] } };
     };
-    expect(mcp.mcpServers.kmind.args).not.toContain('--vault');
+    expect(mcp.mcpServers.kmind.args).toContain('--vault');
+    expect(mcp.mcpServers.kmind.args).toContain(vaultPath);
 
     const status = await collectReadyStatus({ cwd: dir });
     expect(status.ready).toBe(true);
-    expect(status.mcpPin.pinned).toBe(false);
+    expect(status.mcpPin.pinned).toBe(true);
   });
 
-  it('given separate agent home when setup then only global cursor mcp written, unpinned', async () => {
+  it('given separate agent home when setup then global cursor mcp stays unpinned and project mcp pins', async () => {
     const agentHome = path.join(dir, 'agent-home');
     const origWrite = process.stdout.write.bind(process.stdout);
     process.stdout.write = (() => true) as typeof process.stdout.write;
@@ -110,7 +111,19 @@ describe('cmdSetup', () => {
       readFileSync(path.join(agentHome, '.cursor', 'mcp.json'), 'utf8'),
     ) as { mcpServers: { kmind: { args: string[] } } };
     expect(globalParsed.mcpServers.kmind.args).not.toContain('--vault');
-    expect(existsSync(path.join(dir, '.cursor', 'mcp.json'))).toBe(false);
+    expect(
+      existsSync(path.join(agentHome, '.cursor', 'hooks', 'kmind-inject-vault-path.mjs')),
+    ).toBe(true);
+    expect(
+      readFileSync(path.join(agentHome, '.cursor', 'hooks.json'), 'utf8'),
+    ).toContain('kmind-inject-vault-path.mjs');
+    const projectMcp = JSON.parse(
+      readFileSync(path.join(dir, '.cursor', 'mcp.json'), 'utf8'),
+    ) as { mcpServers: { kmind: { args: string[] } } };
+    expect(projectMcp.mcpServers.kmind.args).toContain('--vault');
+    expect(projectMcp.mcpServers.kmind.args).toContain(
+      path.join(dir, PROJECT_VAULT_DIRNAME),
+    );
     expect(existsSync(path.join(dir, 'AGENTS.md'))).toBe(true);
   });
 

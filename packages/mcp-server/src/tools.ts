@@ -53,7 +53,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'kmind_vaults',
     description:
-      'List project and personal vault paths and availability for dual-vault recall. Read-only.',
+      'List project and personal vault paths and availability for dual-vault recall. Global MCP does not pin a vault: session roots, a platform hook/plugin that injects vaultPath, or a stdio cwd inside the project select the project vault. If locateMode is unresolved, call again with vaultPath set to the current workspace absolute path. Read-only.',
     effect: 'read',
     inputSchema: {
       type: 'object',

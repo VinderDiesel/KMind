@@ -16,6 +16,13 @@ import {
 } from './rules-section.js';
 import type { HomedirOptions } from './paths.js';
 import { getPlatformDescriptor } from './registry.js';
+import { uninstallCursorVaultHook } from './cursor-hooks.js';
+import {
+  dshPatchPath,
+  uninstallDshVaultPlugin,
+  uninstallHermesVaultPlugin,
+  uninstallQoderVaultHook,
+} from './session-vault.js';
 
 export interface UninstallPlatformOptions extends HomedirOptions {
   dryRun?: boolean;
@@ -102,6 +109,18 @@ export async function uninstallPlatform(
       } catch {
         /* missing dir ok */
       }
+    }
+    if (id === 'cursor') {
+      await uninstallCursorVaultHook(options);
+    }
+    if (id === 'qoder' || id === 'qoder-cn') {
+      await uninstallQoderVaultHook(id, options);
+    }
+    if (id === 'hermes') {
+      await uninstallHermesVaultPlugin(options);
+    }
+    if (id === 'deepseek-harness') {
+      await uninstallDshVaultPlugin(dshPatchPath(options), options);
     }
     await removePluginLedgerEntry(id, options);
   }

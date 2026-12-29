@@ -51,11 +51,12 @@ export const PlatformInstallSchema = z
      */
     projectMcpConfigPath: z.string().min(1).optional(),
     /**
-     * Client sends MCP workspace roots (`roots/list`) to stdio servers, so the
-     * unpinned global entry already follows the open project. With
+     * Every MCP client for this platform sends workspace roots (`roots/list`),
+     * so the unpinned global entry already follows the open project. With
      * `mcpConfigPath` set, no project-level kmind entry is written and one
-     * kmind wrote earlier is removed (avoids a duplicate server). The project
-     * path still marks the platform as repo-aware (rules injection, detect).
+     * kmind wrote earlier is removed (avoids a duplicate server). Do not set
+     * this when any client of the platform omits roots (Cursor Agent Host).
+     * The project path still marks the platform as repo-aware (rules, detect).
      */
     clientRoots: z.boolean().optional(),
     format: PlatformConfigFormatEnum,

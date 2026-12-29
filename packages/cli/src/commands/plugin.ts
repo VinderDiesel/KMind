@@ -250,12 +250,13 @@ export async function cmdPluginDoctor(
 export async function cmdPluginUninstall(
   ctx: AppContext,
   id: string,
-  options: { homedir?: string; dryRun?: boolean } = {},
+  options: { homedir?: string; dryRun?: boolean; profile?: string } = {},
 ): Promise<void> {
   try {
     const result = await uninstallPlatform(id, {
       homedir: options.homedir ?? os.homedir(),
       dryRun: options.dryRun,
+      profile: options.profile,
     });
     success(result, ctx.json);
   } catch (err) {

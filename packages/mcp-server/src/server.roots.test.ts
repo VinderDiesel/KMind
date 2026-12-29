@@ -139,10 +139,18 @@ describe('createMcpSdkServer followClientRoots', () => {
   });
 
   it('given client without roots when pack omits vaultPath then rejects instead of personal fallback', async () => {
-    const client = await connect(
-      { current: [] },
-      { followClientRoots: true, advertiseRoots: false },
+    const runtime = await createMcpRuntime(personal);
+    const server = createMcpSdkServer(runtime, {
+      followClientRoots: true,
+      allowCwdLocate: true,
+      locateCwd: () => dir,
+    });
+    const client = new Client(
+      { name: 'roots-test', version: '1.0.0' },
+      { capabilities: {} },
     );
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
 
     const reply = await callJson(client, 'kmind_pack', {
       query: '会话定位',
@@ -183,6 +191,54 @@ describe('createMcpSdkServer followClientRoots', () => {
     expect(reply.body.projectVault).toBe(path.join(repo, PROJECT_VAULT_DIRNAME));
     expect(reply.body.personalVault).toBe(personal);
     expect(reply.body.locateMode).toBe('roots');
+    await client.close();
+  });
+
+  it('given client without roots when stdio cwd is inside a project then locates that vault', async () => {
+    const repo = await makeProject('repo-cwd');
+    const runtime = await createMcpRuntime(personal);
+    const server = createMcpSdkServer(runtime, {
+      followClientRoots: true,
+      allowCwdLocate: true,
+      locateCwd: () => repo,
+    });
+    const client = new Client(
+      { name: 'cwd-test', version: '1.0.0' },
+      { capabilities: {} },
+    );
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+
+    const reply = await callJson(client, 'kmind_vaults', {});
+
+    expect(reply.body.projectVault).toBe(path.join(repo, PROJECT_VAULT_DIRNAME));
+    expect(reply.body.locateMode).toBe('cwd');
+    await client.close();
+  });
+
+  it('given client that advertises empty roots when cwd is inside a project then stays unresolved', async () => {
+    const repo = await makeProject('repo-cwd');
+    const runtime = await createMcpRuntime(personal);
+    const server = createMcpSdkServer(runtime, {
+      followClientRoots: true,
+      allowCwdLocate: true,
+      locateCwd: () => repo,
+    });
+    const client = new Client(
+      { name: 'roots-empty', version: '1.0.0' },
+      { capabilities: { roots: { listChanged: true } } },
+    );
+    client.setRequestHandler(ListRootsRequestSchema, async () => ({ roots: [] }));
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+
+    const reply = await callJson(client, 'kmind_pack', {
+      query: '会话定位',
+      detail: 'brief',
+    });
+
+    expect(reply.isError).toBe(true);
+    expect(reply.body.error).toBe('vault_path_required');
     await client.close();
   });
 });

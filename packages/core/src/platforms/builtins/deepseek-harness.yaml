@@ -9,7 +9,8 @@ install:
   mcpConfigPath: "~/.dsh/profiles/{profile}/cordis.patch.yml"
   format: yaml
   entryId: mcp-kmind
-  pluginName: "@deepseek-ai/dsh-mcp-client"
+  # Relative to the profile dir. This bridge injects session.header.cwd as vaultPath.
+  pluginName: "./kmind-dsh-mcp/index.mjs"
 sessions:
   # dsh writes zstd-compressed v4 event streams (one zstd frame per batch):
   # sessions/<slug>/[session-]<uuid>/session.v4.jsonl.zstd

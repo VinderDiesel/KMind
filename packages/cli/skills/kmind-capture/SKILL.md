@@ -20,7 +20,7 @@ description: >-
 ## 团队共享 vault（强制）
 
 - 优先按当前会话的项目位置打开仓库内 **`.kmind-knowledge/`**（`kmind init --project`），并始终同时搜索个人经验库 `~/.kmind`。
-- 先看 `kmind_vaults`。`projectVault` 为空，或调用返回 `vault_path_required` 时，pack / search / get / related / coverage / status 以及 capture 系列必须传 `vaultPath`（项目根目录或该项目 `.kmind-knowledge` 的绝对路径）。缺了就停，不要改查个人库。
+- 先看 `kmind_vaults`。Cursor 全局 MCP 可继续共用：Agent Host 不发 roots 时，已安装的 vault-path hook 会按当前会话工作区注入 `vaultPath`。`projectVault` 为空，或调用返回 `vault_path_required` 时，pack / search / get / related / coverage / status 以及 capture 系列必须传 `vaultPath`（项目根目录或该项目 `.kmind-knowledge` 的绝对路径）。缺了就停，不要改查个人库。
 - 项目特有卡写入当前项目库。只有通用、可跨项目复用的个人经验卡，或 `project=personal` / `kmind_experience_capture`，写入个人经验库。
 - **功能树**：项目 vault 根目录始终维护 **`FEATURE_TREE.md`**（init / setup agent 会 ensure）。整理前对照表盘点；capture 后把行标为 `done` + 资产 id。可用 `kmind feature-tree ensure`。
 - **写代码 / 做计划前查库（场景召回）**：需求评估、架构设计、写开发计划、改模块 / 建表 / 定方案 / 多 I/O·并发·性能类实现 / 疑似踩坑 → **必须先** `kmind_pack`（可加 `kmind_search`）。查询词用**场景**（如「串行 await」「多请求并行」「扇出限流」），禁止只用仓库名；禁止盲写导致重复造轮子。

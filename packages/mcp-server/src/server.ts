@@ -77,7 +77,7 @@ async function tryPersonalHolder(): Promise<{
 
 /**
  * Open vault + store + query engine for MCP.
- * When the opened vault is a project `.kmind-knowledge`, fuse with the personal vault for search/pack. MCP startup must pass an explicit vault and must not treat process cwd as the session project.
+ * When the opened vault is a project `.kmind-knowledge`, fuse with the personal vault for search/pack. Startup without `--vault` opens the personal vault; the session project is resolved later from roots, an injected vaultPath, or a stdio cwd that actually sits inside a project.
  */
 export async function createMcpRuntime(vaultRoot?: string): Promise<McpRuntime> {
   const root = await resolveVaultRoot({ explicit: vaultRoot });
@@ -141,6 +141,14 @@ export interface McpSdkServerOptions {
    * advertise the `roots` capability; never use together with an explicit pin.
    */
   followClientRoots?: boolean;
+  /**
+   * When the client does not advertise MCP roots, locate a project vault by
+   * walking up from the stdio process cwd. Shared hosts whose cwd is outside
+   * every project stay unresolved. HTTP daemons must leave this off.
+   */
+  allowCwdLocate?: boolean;
+  /** Override process cwd (tests). */
+  locateCwd?: () => string;
 }
 
 const ROOTS_TIMEOUT_MS = 5_000;
@@ -195,11 +203,23 @@ export function createMcpSdkServer(
     if (!options.followClientRoots) return;
     rootsSync = rootsSync
       .then(async () => {
+        const advertisedRoots = Boolean(server.getClientCapabilities()?.roots);
         const root = await vaultRootFromClientRoots(server);
-        if (!root) return;
-        const next = await runtimeFor(root);
+        if (root) {
+          const next = await runtimeFor(root);
+          current = next;
+          sessionLocateMode = next.projectVaultPath ? 'roots' : 'unresolved';
+          return;
+        }
+        // Clients that advertise roots own session location. Do not guess from
+        // cwd when that list is empty or failed.
+        if (advertisedRoots || !options.allowCwdLocate) return;
+        const cwd = options.locateCwd?.() ?? process.cwd();
+        const project = await findProjectVault(cwd);
+        if (!project) return;
+        const next = await runtimeFor(project);
         current = next;
-        sessionLocateMode = next.projectVaultPath ? 'roots' : 'unresolved';
+        sessionLocateMode = 'cwd';
       })
       .catch((err: unknown) => {
         const message = err instanceof Error ? err.message : String(err);
@@ -290,7 +310,10 @@ export async function startMcpServer(vaultRoot?: string): Promise<void> {
   const runtime = await createMcpRuntime(
     vaultRoot ?? (await resolvePersonalVaultRoot()),
   );
-  const server = createMcpSdkServer(runtime, { followClientRoots: !vaultRoot });
+  const server = createMcpSdkServer(runtime, {
+    followClientRoots: !vaultRoot,
+    allowCwdLocate: !vaultRoot,
+  });
   const transport = new StdioServerTransport();
   await server.connect(transport);
 }

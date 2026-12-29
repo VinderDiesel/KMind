@@ -5,8 +5,9 @@ install:
   kind: config-inject
   mcpConfigPath: "~/.cursor/mcp.json"
   projectMcpConfigPath: ".cursor/mcp.json"
-  # Cursor sends MCP roots: the global entry follows the open project.
-  clientRoots: true
+  # Cursor IDE MCP sends roots; Agent Host does not. Install writes a user
+  # preToolUse hook that injects the session workspace as vaultPath, and
+  # still pins the project-level MCP entry as a fallback.
   format: json
   mcpKeyPath: ["mcpServers"]
 sessions:

@@ -124,7 +124,7 @@ export interface HandlerContext {
   personalStore?: SqliteStore | null;
   personalEngine?: QueryEngine | null;
   /** How this call resolved the project vault. */
-  locateMode?: 'roots' | 'explicit' | 'pin' | 'unresolved';
+  locateMode?: 'roots' | 'explicit' | 'pin' | 'cwd' | 'unresolved';
 }
 
 function personalWriteContext(ctx: HandlerContext): HandlerContext {

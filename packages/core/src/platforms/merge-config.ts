@@ -44,6 +44,7 @@ export interface InstallTarget {
  * When both scopes resolve to the same file, the project scope wins (the file
  * lives inside the repo and must pin the project vault).
  * `clientRoots` descriptors with a global path skip the project target.
+ * Set `clientRoots` only when every client of that platform sends roots.
  */
 export function resolveInstallTargets(
   descriptor: PlatformDescriptor,
@@ -74,7 +75,7 @@ export function projectMcpTargetPath(
   return path.join(path.resolve(repoRoot), descriptor.install.projectMcpConfigPath);
 }
 
-/** Global entry follows client roots, so a project-level kmind entry is redundant. */
+/** Global entry follows client roots, so a project-level kmind entry is redundant. Only safe when every client sends roots. */
 export function skipsProjectTarget(descriptor: PlatformDescriptor): boolean {
   return Boolean(descriptor.install.clientRoots && descriptor.install.mcpConfigPath);
 }

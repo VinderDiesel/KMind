@@ -13,7 +13,9 @@ docsUrl: https://example.com
 install:
   kind: config-inject           # A=config-inject | B=cordis-patch | C=gateway/sidecar-only
   mcpConfigPath: "~/.my-ide/mcp.json"    # 用户级 MCP 配置（支持 ~）
-  projectMcpConfigPath: ".my-ide/mcp.json" # 项目级（可选，两者都配则都写）
+  projectMcpConfigPath: ".my-ide/mcp.json" # 项目级（可选，两者都配则都写；项目级 pin vault）
+  # clientRoots: true  # 仅当该平台全部 MCP 客户端都发 roots；Cursor 不可标
+  # 全局 MCP 不 pin。Cursor / Qoder 装 hook，Hermes 装 middleware，DSH 装会话 cwd bridge，按当前项目注入 vaultPath
   format: json                  # json | yaml | toml
   mcpKeyPath: ["mcpServers"]    # kmind 键的父路径
 sessions:                       # 会话采集来源（kmind ingest / compile / schedule 消费）

@@ -6,6 +6,7 @@ install:
   mcpConfigPath: "~/.qoder-cn/mcp.json"
   format: json
   mcpKeyPath: ["mcpServers"]
+  # IDE MCP host omits roots; install writes a PreToolUse hook that injects vaultPath.
 sessions:
   - glob: "~/.qoder-cn/sessions/**/*.jsonl"
     format: plain-jsonl

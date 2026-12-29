@@ -1,0 +1,5 @@
+name: kmind-vault-path
+version: 1.0.0
+description: "Inject the Hermes session cwd project vault into global KMind MCP tool calls."
+author: "KMind"
+kind: standalone

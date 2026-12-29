@@ -20,3 +20,18 @@ for (const name of readdirSync(builtinsSrc)) {
   if (!name.endsWith('.yaml') && !name.endsWith('.yml')) continue;
   copyFileSync(from, join(builtinsDest, name));
 }
+
+/** Copy session vault hooks/plugins next to compiled platform helpers. */
+const hooksSrc = join(root, 'packages/core/src/platforms/hooks');
+const hooksDest = join(root, 'packages/core/dist/platforms/hooks');
+copyHooksTree(hooksSrc, hooksDest);
+
+function copyHooksTree(from, to) {
+  mkdirSync(to, { recursive: true });
+  for (const name of readdirSync(from)) {
+    const src = join(from, name);
+    const dest = join(to, name);
+    if (statSync(src).isDirectory()) copyHooksTree(src, dest);
+    else copyFileSync(src, dest);
+  }
+}

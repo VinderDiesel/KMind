@@ -19,7 +19,7 @@ export const PROJECT_VAULT_TOOLS = new Set([
   'kmind_capture_commit',
 ]);
 
-export type LocateMode = 'roots' | 'explicit' | 'pin' | 'unresolved';
+export type LocateMode = 'roots' | 'explicit' | 'pin' | 'cwd' | 'unresolved';
 
 export function isPersonalOnlyCall(
   name: string,
@@ -85,6 +85,6 @@ export function missingVaultPathError(): {
   return {
     error: 'vault_path_required',
     suggestion:
-      '当前会话没有定位到项目知识库。请传入 vaultPath（项目根目录或该项目的 .kmind-knowledge 绝对路径）。不要依赖进程工作目录。',
+      '当前会话没有定位到项目知识库。请传入 vaultPath（项目根目录或该项目的 .kmind-knowledge 绝对路径）。共享宿主的进程目录不能当作会话项目。',
   };
 }

@@ -8,10 +8,11 @@ import {
 import { projectVaultPath } from '../storage/resolve-vault.js';
 import { assertPlatformDetected, detectPlatform } from './detect.js';
 import { loadPluginLedger, upsertPluginLedgerEntry } from './ledger.js';
-import { buildKmindMcpEntry } from './mcp-entry.js';
+import { buildKmindMcpEntry, isKmindStdioEntryForCli } from './mcp-entry.js';
 import {
   mergePlatformMcpConfig,
   mergeCordisPatchConfig,
+  parseConfig,
   removeCordisPatchEntry,
   projectMcpTargetPath,
   removeMcpKeys,
@@ -23,6 +24,13 @@ import {
 } from './merge-config.js';
 import { expandUserPath, type HomedirOptions } from './paths.js';
 import { getPlatformDescriptor } from './registry.js';
+import { installCursorVaultHook } from './cursor-hooks.js';
+import {
+  dshPatchPath,
+  installDshVaultPlugin,
+  installHermesVaultPlugin,
+  installQoderVaultHook,
+} from './session-vault.js';
 import { copySkillsToDir } from './skills-copy.js';
 
 export interface InstallPlatformOptions extends HomedirOptions {
@@ -40,8 +48,9 @@ export interface InstallPlatformOptions extends HomedirOptions {
   /**
    * Repo root for `install.projectMcpConfigPath` descriptors. Project-scope
    * targets pin `--vault <repoRoot>/.kmind-knowledge`; global-scope targets
-   * are never pinned (runtime cwd resolution falls back to the personal
-   * vault), so one machine-wide config can serve every workspace.
+   * are never pinned, so one machine-wide config can serve every workspace.
+   * Cursor, Qoder, Hermes, and DeepSeek Harness also install a session
+   * locator that injects `vaultPath` for the open project.
    */
   repoRoot?: string;
 }
@@ -152,6 +161,15 @@ export async function installPlatform(
                 ? projectVaultPath(options.repoRoot)
                 : undefined,
           });
+          const overwriteManaged =
+            managedPaths.has(path.resolve(target.path)) ||
+            (target.scope === 'project' &&
+              (await projectEntryIsSameCli(
+                target.path,
+                descriptor.install.format,
+                descriptor.install.mcpKeyPath,
+                options.cliEntry,
+              )));
           mcpResults.push(
             await mergePlatformMcpConfig(descriptor, {
               homedir: options.homedir,
@@ -159,7 +177,7 @@ export async function installPlatform(
               serverEntry,
               dryRun: options.dryRun,
               targetPath: target.path,
-              overwriteManaged: managedPaths.has(path.resolve(target.path)),
+              overwriteManaged,
             }),
           );
         }
@@ -210,6 +228,31 @@ export async function installPlatform(
         skillsCopied.push(...copied);
         if (!before) createdDirs.push(skillsRoot);
       }
+    }
+
+    if (id === 'cursor') {
+      await installCursorVaultHook({
+        homedir: options.homedir,
+        profile: options.profile,
+        dryRun: options.dryRun,
+      });
+    }
+    if (id === 'qoder' || id === 'qoder-cn') {
+      await installQoderVaultHook(id, {
+        homedir: options.homedir,
+        dryRun: options.dryRun,
+      });
+    }
+    if (id === 'hermes') {
+      await installHermesVaultPlugin({
+        homedir: options.homedir,
+        dryRun: options.dryRun,
+      });
+    }
+    if (id === 'deepseek-harness') {
+      await installDshVaultPlugin(dshPatchPath(options), {
+        dryRun: options.dryRun,
+      });
     }
 
     const ledgerEntry: PluginLedgerEntry = {
@@ -296,8 +339,8 @@ function buildCordisServerConfig(
       failOnStartupError: true,
     };
   }
-  // Global profile → never pin a vault: the server resolves the project
-  // vault from the agent's cwd and falls back to the personal vault.
+  // Global profile → never pin a vault. The DSH bridge injects the session
+  // cwd as vaultPath; the stdio server itself does not treat host cwd as the project.
   const args = [options.cliEntry, 'mcp-serve'];
   return {
     serverName: 'kmind',
@@ -312,6 +355,33 @@ async function dirExists(p: string): Promise<boolean> {
   try {
     await fs.access(p);
     return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Project configs may still hold an unpinned kmind entry from the roots-only
+ * install. Rewrite that entry when it launches this same CLI.
+ */
+async function projectEntryIsSameCli(
+  targetPath: string,
+  format: PlatformDescriptor['install']['format'],
+  mcpKeyPath: string[] | undefined,
+  cliEntry: string,
+): Promise<boolean> {
+  if (!mcpKeyPath || !cliEntry) return false;
+  try {
+    const raw = await fs.readFile(targetPath, 'utf8');
+    const parsed = parseConfig(raw, format);
+    let current: unknown = parsed;
+    for (const key of [...mcpKeyPath, 'kmind']) {
+      if (!current || typeof current !== 'object' || Array.isArray(current)) {
+        return false;
+      }
+      current = (current as Record<string, unknown>)[key];
+    }
+    return isKmindStdioEntryForCli(current, cliEntry);
   } catch {
     return false;
   }

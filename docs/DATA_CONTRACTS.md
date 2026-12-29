@@ -86,7 +86,13 @@ Canonical Zod schemas live in `packages/shared/src/schemas/`.
 ## Platform descriptor（P0-1 增补）
 
 - `PlatformConfigFormatEnum` 加 `'toml'`：文本级 `[section]` 追加/删除（保留注释与其它表，零新依赖）；`[mcp_servers.kmind]` 为 codex 键形
-- `install.projectMcpConfigPath?`：仓库相对 MCP 配置（如 `.trae/mcp.json`、`.mcp.json`）；与 `mcpConfigPath` 至少其一（config-inject）；install 传 `repoRoot` 时写项目级，两者都配则都写
+- `install.projectMcpConfigPath?`：仓库相对 MCP 配置（如 `.trae/mcp.json`、`.cursor/mcp.json`、`.mcp.json`）；与 `mcpConfigPath` 至少其一（config-inject）；install 传 `repoRoot` 时写项目级，两者都配则都写。项目级条目 pin `--vault <repo>/.kmind-knowledge`，全局条目永不 pin
+- `install.clientRoots?`：仅当该平台**所有** MCP 客户端都发 `roots/list` 时才可置 true；此时跳过项目级写入。Cursor Agent Host 不发 roots，故 `cursor` 不标 `clientRoots`
+- Cursor 安装额外写入用户级 `~/.cursor/hooks.json` 的 `preToolUse` hook：全局 MCP 调用 `MCP:kmind_*` 时，若缺 `vaultPath` 且非 personal-only，则把当前会话 `workspace_roots` 解析到的 `.kmind-knowledge` 注入参数。全局条目仍禁止 `--vault` pin
+- Qoder / Qoder CN 安装写入用户 `settings.json` 的 `PreToolUse` hook，按会话 `cwd` 注入 `vaultPath`（IDE MCP host 不发 roots，cwd 为 `/`）
+- Hermes 安装写入 `~/.hermes/plugins/kmind-vault-path`，`tool_request` middleware 按 `resolve_agent_cwd()` 注入 `vaultPath`
+- DeepSeek Harness 全局条目改用 profile 内 `./kmind-dsh-mcp/index.mjs`，在 tool execute 里按 `session.header.cwd` 注入 `vaultPath`；doctor 检查 cordis `--vault` pin
+- stdio MCP 在客户端未声明 roots 且进程 cwd 向上能找到项目库时，`locateMode=cwd`；声明了 roots 的客户端不走这条兜底
 - 台账 `files[].keysWritten` 含 `section:kmind:agent-protocol` 表示该文件为 rules 协议段注入，uninstall 仅剥离标记段（`stripKmindSection`），不做 JSON 解析
 
 ## SQLite

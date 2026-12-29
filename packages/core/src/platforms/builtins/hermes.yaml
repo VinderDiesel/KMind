@@ -7,6 +7,7 @@ install:
   mcpConfigPath: "~/.hermes/config.yaml"
   format: yaml
   mcpKeyPath: ["mcp_servers"]
+  # Hermes omits MCP roots; install enables the kmind-vault-path middleware plugin.
 skills:
   dir: "~/.hermes/skills"
   projectDir: ".hermes/skills"

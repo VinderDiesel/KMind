@@ -129,8 +129,8 @@ export async function collectReadyStatus(
     }
   }
 
-  // Project pins are optional now: global (unpinned) MCP configs resolve this
-  // vault from the agent cwd, so a missing .cursor/mcp.json is not a failure.
+  // Missing pin does not fail readiness: Cursor IDE can still follow roots.
+  // Agent Host cannot, so the hint asks for a project-level pin.
   const ready = exists;
   const next = buildNextHint({
     ready,
@@ -258,7 +258,7 @@ function buildNextHint(input: {
     return 'Run `kmind setup` (git repo → project vault) or `kmind setup --personal`';
   }
   if (input.project && !input.mcpPin.pinned) {
-    return 'No project-level MCP pin (.cursor/mcp.json) — global configs resolve this vault from the agent cwd; run `kmind setup agent <id> --project-path .` to pin explicitly';
+    return 'Global MCP needs the platform session locator (and optional project pin) — run `kmind setup agent <platform> --project-path .`';
   }
   if (input.mcpDaemon.running && input.mcpDaemon.healthOk === false) {
     return 'MCP HTTP daemon is up but /health failed — check `kmind mcp-serve --status` / logs, or `kmind mcp-serve --stop` then restart';

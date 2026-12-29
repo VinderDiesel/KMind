@@ -2,7 +2,7 @@
 
 Effect levels: `read` | `write` | `sensitive`
 
-Vault locate: MCP does not pin a vault. Session workspace roots open the project `.kmind-knowledge` and always fuse `~/.kmind` for default search. If the session cannot locate a project vault, `kmind_pack` / `kmind_search` / `kmind_get` / `kmind_related` / `kmind_coverage` / `kmind_status` and capture tools require absolute `vaultPath` (project root or `.kmind-knowledge`) and reject a missing path instead of using the personal vault. An explicit `vaultPath` wins. `kmind_vaults` returns `projectVault`, `personalVault`, `writeVault`, and `locateMode` (`roots` / `explicit` / `pin` / `unresolved`).
+Vault locate: the global MCP entry does not pin a vault. Session roots open the project `.kmind-knowledge` and always fuse `~/.kmind` for default search (`locateMode=roots`). Clients that omit roots, and whose stdio cwd sits inside a project, locate that vault (`locateMode=cwd`). Shared hosts whose cwd is outside every project stay unresolved unless the platform injects `vaultPath`: Cursor `preToolUse` (`workspace_roots`), Qoder / Qoder CN `PreToolUse` (session `cwd`), Hermes `tool_request` middleware (`resolve_agent_cwd`), DeepSeek Harness bridge (`session.header.cwd`). An injected path reports `locateMode=explicit`. Project-level pins report `locateMode=pin`. If the session cannot locate a project vault, project tools require absolute `vaultPath` and reject a missing path instead of using the personal vault. An explicit `vaultPath` wins. `kmind_vaults` returns `projectVault`, `personalVault`, `writeVault`, and `locateMode` (`roots` / `explicit` / `pin` / `cwd` / `unresolved`).
 
 | Tool | Effect | Description |
 |:---|:---|:---|

@@ -620,19 +620,33 @@ describe('platforms module', () => {
       expect(prAfter.mcpServers.kmind).toBeUndefined();
     });
 
-    it('given cursor with repoRoot when install then writes only the unpinned global config', async () => {
+    it('given cursor with repoRoot when install then writes unpinned global and pinned project configs', async () => {
       await fs.mkdir(path.join(home, '.cursor'), { recursive: true });
       const result = await installPlatform('cursor', repoOpts());
 
-      expect(result.mcpResults).toHaveLength(1);
+      expect(result.mcpResults).toHaveLength(2);
       const g = JSON.parse(
         await fs.readFile(path.join(home, '.cursor', 'mcp.json'), 'utf8'),
       ) as { mcpServers: { kmind: { args: string[] } } };
       expect(g.mcpServers.kmind.args).not.toContain('--vault');
-      await expect(fs.access(path.join(repo, '.cursor', 'mcp.json'))).rejects.toThrow();
+      const pr = JSON.parse(
+        await fs.readFile(path.join(repo, '.cursor', 'mcp.json'), 'utf8'),
+      ) as { mcpServers: { kmind: { args: string[] } } };
+      expect(pr.mcpServers.kmind.args).toContain('--vault');
+      expect(pr.mcpServers.kmind.args).toContain(
+        path.join(repo, '.kmind-knowledge'),
+      );
+      const hooks = JSON.parse(
+        await fs.readFile(path.join(home, '.cursor', 'hooks.json'), 'utf8'),
+      ) as { hooks: { preToolUse: Array<{ command: string }> } };
+      expect(
+        hooks.hooks.preToolUse.some((h) =>
+          h.command.includes('kmind-inject-vault-path.mjs'),
+        ),
+      ).toBe(true);
     });
 
-    it('given kmind-written cursor project pin when install again then removes it and keeps other servers', async () => {
+    it('given unpinned cursor project entry for the same CLI when install then pins the project vault', async () => {
       await fs.mkdir(path.join(home, '.cursor'), { recursive: true });
       const projectPath = path.join(repo, '.cursor', 'mcp.json');
       await fs.mkdir(path.dirname(projectPath), { recursive: true });
@@ -640,35 +654,27 @@ describe('platforms module', () => {
         projectPath,
         JSON.stringify({
           mcpServers: {
-            kmind: { command: 'node', args: ['/x.js', '--vault', path.join(repo, '.kmind-knowledge'), 'mcp-serve'] },
+            kmind: {
+              command: 'node',
+              args: ['/tmp/fake-kmind-cli.js', 'mcp-serve'],
+            },
             other: { command: 'other-mcp' },
           },
         }),
         'utf8',
       );
-      await upsertPluginLedgerEntry(
-        {
-          id: 'cursor',
-          label: 'Cursor',
-          kind: 'config-inject',
-          installedAt: new Date().toISOString(),
-          files: [{ path: projectPath, keysWritten: ['mcpServers', 'kmind'] }],
-          skillsDirs: [],
-          sessionSources: [],
-        },
-        { homedir: home },
-      );
 
       const result = await installPlatform('cursor', repoOpts());
 
       const pr = JSON.parse(await fs.readFile(projectPath, 'utf8')) as {
-        mcpServers: Record<string, unknown>;
+        mcpServers: { kmind: { args: string[] }; other: unknown };
       };
-      expect(pr.mcpServers.kmind).toBeUndefined();
+      expect(pr.mcpServers.kmind.args).toContain('--vault');
+      expect(pr.mcpServers.kmind.args).toContain(
+        path.join(repo, '.kmind-knowledge'),
+      );
       expect(pr.mcpServers.other).toBeDefined();
-      expect(result.removedStale).toEqual([projectPath]);
-      const ledger = await loadPluginLedger({ homedir: home });
-      expect(ledger.installed.cursor!.files.map((f) => f.path)).not.toContain(projectPath);
+      expect(result.removedStale).toEqual([]);
     });
 
     it('given user-written cursor project kmind entry when install then leaves it untouched', async () => {
@@ -685,6 +691,7 @@ describe('platforms module', () => {
       };
       expect(pr.mcpServers.kmind).toEqual(userEntry);
       expect(result.removedStale).toEqual([]);
+      expect(result.mcpResults).toHaveLength(2);
     });
 
     it('given claude-code without repoRoot when install then throws no target', async () => {
@@ -779,7 +786,7 @@ describe('platforms module', () => {
       expect(Array.isArray(parsed)).toBe(true);
       expect(parsed).toHaveLength(1);
       expect(parsed[0]!.id).toBe('mcp-kmind');
-      expect(parsed[0]!.name).toBe('@deepseek-ai/dsh-mcp-client');
+      expect(parsed[0]!.name).toBe('./kmind-dsh-mcp/index.mjs');
       expect(parsed[0]!.config).toMatchObject({
         serverName: 'kmind',
         transport: 'stdio',
@@ -809,7 +816,7 @@ describe('platforms module', () => {
         { id: 'other-plugin', name: 'some-plugin', config: { foo: 1 } },
         {
           id: 'mcp-kmind',
-          name: '@deepseek-ai/dsh-mcp-client',
+          name: './kmind-dsh-mcp/index.mjs',
           config: {
             serverName: 'kmind',
             transport: 'stdio',

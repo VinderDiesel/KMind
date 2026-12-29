@@ -13,6 +13,15 @@ import {
 } from './merge-config.js';
 import { expandUserPath, type HomedirOptions } from './paths.js';
 import { getPlatformDescriptor, loadPlatformRegistry } from './registry.js';
+import { cursorVaultHookInstalled } from './cursor-hooks.js';
+import {
+  DSH_VAULT_PLUGIN_NAME,
+  dshPatchPath,
+  dshVaultPluginInstalled,
+  hermesVaultPluginInstalled,
+  qoderVaultHookInstalled,
+} from './session-vault.js';
+import YAML from 'yaml';
 
 export type DoctorCode =
   | 'ok'
@@ -22,7 +31,9 @@ export type DoctorCode =
   | 'sessions_unreadable'
   | 'not_installed'
   | 'config_missing_key'
-  | 'global_vault_mispin';
+  | 'global_vault_mispin'
+  | 'cursor_vault_hook_missing'
+  | 'session_vault_locator_missing';
 
 export interface DoctorCheck {
   code: DoctorCode;
@@ -118,6 +129,17 @@ async function doctorDescriptor(
         ok: true,
         message: `Cordis patch entry ${entryId} present`,
       });
+      const pinned = await cordisPinnedVault(mcpPath, entryId);
+      if (pinned && isProjectVaultPath(pinned)) {
+        checks.push({
+          code: 'global_vault_mispin',
+          ok: false,
+          message:
+            `Global Cordis MCP config ${mcpPath} pins project vault ` +
+            `--vault ${pinned}; rerun \`kmind plugin install ${descriptor.id}\` ` +
+            '(global entries must not pin a project vault)',
+        });
+      }
     }
   } else if (descriptor.install.kind === 'config-inject') {
     const targets = resolveInstallTargets(descriptor, options);
@@ -237,6 +259,68 @@ async function doctorDescriptor(
     }
   }
 
+  if (descriptor.id === 'cursor' && installed) {
+    const hooked = await cursorVaultHookInstalled(options);
+    if (hooked) {
+      checks.push({
+        code: 'ok',
+        ok: true,
+        message: 'Cursor vault-path hook present',
+      });
+    } else {
+      checks.push({
+        code: 'cursor_vault_hook_missing',
+        ok: false,
+        message:
+          'Cursor vault-path hook missing — run `kmind setup agent cursor` so the global MCP can locate the session project vault',
+      });
+    }
+  }
+
+  if ((descriptor.id === 'qoder' || descriptor.id === 'qoder-cn') && installed) {
+    const hooked = await qoderVaultHookInstalled(descriptor.id, options);
+    checks.push(
+      hooked
+        ? { code: 'ok', ok: true, message: 'Qoder vault-path hook present' }
+        : {
+            code: 'session_vault_locator_missing',
+            ok: false,
+            message: `${descriptor.label} vault-path hook missing — run \`kmind setup agent ${descriptor.id}\` so the global MCP can locate the session project vault`,
+          },
+    );
+  }
+
+  if (descriptor.id === 'hermes' && installed) {
+    const hooked = await hermesVaultPluginInstalled(options);
+    checks.push(
+      hooked
+        ? { code: 'ok', ok: true, message: 'Hermes vault-path plugin present' }
+        : {
+            code: 'session_vault_locator_missing',
+            ok: false,
+            message:
+              'Hermes vault-path plugin missing — run `kmind setup agent hermes` so the global MCP can locate the session project vault',
+          },
+    );
+  }
+
+  if (descriptor.id === 'deepseek-harness' && installed) {
+    const patchPath = dshPatchPath(options);
+    const pluginOk = await dshVaultPluginInstalled(patchPath);
+    const entryName = await cordisEntryName(patchPath, descriptor.install.entryId ?? 'mcp-kmind');
+    const named = entryName === DSH_VAULT_PLUGIN_NAME;
+    checks.push(
+      pluginOk && named
+        ? { code: 'ok', ok: true, message: 'DeepSeek Harness vault-path plugin present' }
+        : {
+            code: 'session_vault_locator_missing',
+            ok: false,
+            message:
+              'DeepSeek Harness vault-path plugin missing — run `kmind setup agent deepseek-harness` so the global MCP can locate the session project vault',
+          },
+    );
+  }
+
   for (const session of descriptor.sessions) {
     const trimmed = session.glob
       .replace(/\/\*\*.*$/, '')
@@ -288,6 +372,48 @@ async function doctorDescriptor(
     checks,
     ok: checks.filter((c) => !c.ok).length === 0,
   };
+}
+
+async function cordisEntryName(
+  patchPath: string,
+  entryId: string,
+): Promise<string | null> {
+  try {
+    const parsed = YAML.parse(await fs.readFile(patchPath, 'utf8')) as unknown;
+    if (!Array.isArray(parsed)) return null;
+    const entry = parsed.find(
+      (item) =>
+        item &&
+        typeof item === 'object' &&
+        String((item as { id?: unknown }).id ?? '') === entryId,
+    ) as { name?: unknown } | undefined;
+    return entry?.name != null ? String(entry.name) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function cordisPinnedVault(
+  patchPath: string,
+  entryId: string,
+): Promise<string | null> {
+  try {
+    const parsed = YAML.parse(await fs.readFile(patchPath, 'utf8')) as unknown;
+    if (!Array.isArray(parsed)) return null;
+    const entry = parsed.find(
+      (item) =>
+        item &&
+        typeof item === 'object' &&
+        String((item as { id?: unknown }).id ?? '') === entryId,
+    ) as { config?: { args?: unknown } } | undefined;
+    const args = entry?.config?.args;
+    if (!Array.isArray(args)) return null;
+    const i = args.indexOf('--vault');
+    if (i < 0 || i + 1 >= args.length) return null;
+    return String(args[i + 1]);
+  } catch {
+    return null;
+  }
 }
 
 /** Vault path from a stdio entry's `--vault` arg, or null when unpinned. */

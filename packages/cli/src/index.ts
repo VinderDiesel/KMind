@@ -1717,7 +1717,8 @@ plugin
   .description('Remove only keys/skills recorded in ~/.kmind/plugins.json')
   .argument('<id>', 'Platform id')
   .option('--dry-run', 'Report actions without writing files', false)
-  .action(async (id: string, cmdOpts: { dryRun?: boolean }) => {
+  .option('--profile <name>', 'Target profile for profile-scoped platforms (dsh)', 'desktop')
+  .action(async (id: string, cmdOpts: { dryRun?: boolean; profile?: string }) => {
     const opts = program.opts<{ json?: boolean; vault?: string }>();
     try {
       const ctx = await resolveContext({
@@ -1725,7 +1726,10 @@ plugin
         json: opts.json,
         allowMissing: true,
       });
-      await cmdPluginUninstall(ctx, id, { dryRun: cmdOpts.dryRun });
+      await cmdPluginUninstall(ctx, id, {
+        dryRun: cmdOpts.dryRun,
+        profile: cmdOpts.profile,
+      });
       ctx.store.close();
     } catch (err) {
       fail(err, opts.json);

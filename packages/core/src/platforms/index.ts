@@ -47,8 +47,35 @@ export {
 } from './ledger.js';
 export {
   buildKmindMcpEntry,
+  isKmindStdioEntryForCli,
   type BuildKmindMcpEntryOptions,
 } from './mcp-entry.js';
+export {
+  CURSOR_VAULT_HOOK_COMMAND,
+  CURSOR_VAULT_HOOK_FILENAME,
+  CURSOR_VAULT_HOOK_MARKER,
+  cursorVaultHookInstalled,
+  cursorVaultHookPaths,
+  cursorVaultHookTemplatePath,
+  installCursorVaultHook,
+  mergeCursorVaultHookConfig,
+  removeCursorVaultHookConfig,
+  uninstallCursorVaultHook,
+  type CursorVaultHookOptions,
+  type CursorVaultHookResult,
+} from './cursor-hooks.js';
+export {
+  DSH_VAULT_PLUGIN_NAME,
+  dshVaultPluginInstalled,
+  hermesVaultPluginInstalled,
+  installDshVaultPlugin,
+  installHermesVaultPlugin,
+  installQoderVaultHook,
+  qoderVaultHookInstalled,
+  uninstallDshVaultPlugin,
+  uninstallHermesVaultPlugin,
+  uninstallQoderVaultHook,
+} from './session-vault.js';
 export {
   installPlatform,
   type InstallPlatformOptions,

@@ -28,3 +28,20 @@ export function buildKmindMcpEntry(
       : [options.cliEntry, 'mcp-serve'];
   return { command: 'node', args };
 }
+
+/**
+ * True when `entry` is a stdio kmind launch for this CLI, with or without `--vault`.
+ * Used to heal a project-level unpinned entry that kmind wrote earlier.
+ */
+export function isKmindStdioEntryForCli(
+  entry: unknown,
+  cliEntry: string,
+): boolean {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+  const record = entry as { command?: unknown; args?: unknown };
+  if (record.command !== 'node' || !Array.isArray(record.args)) return false;
+  const args = record.args.filter(
+    (item): item is string => typeof item === 'string',
+  );
+  return args.includes(cliEntry) && args.includes('mcp-serve');
+}
