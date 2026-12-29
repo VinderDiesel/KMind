@@ -19,11 +19,13 @@ description: >-
 
 ## 团队共享 vault（强制）
 
-- 优先仓库内 **`.kmind-knowledge/`**（`kmind init --project`）；否则 `~/.kmind`。
+- 优先按当前会话的项目位置打开仓库内 **`.kmind-knowledge/`**（`kmind init --project`），并始终同时搜索个人经验库 `~/.kmind`。
+- 先看 `kmind_vaults`。`projectVault` 为空，或调用返回 `vault_path_required` 时，pack / search / get / related / coverage / status 以及 capture 系列必须传 `vaultPath`（项目根目录或该项目 `.kmind-knowledge` 的绝对路径）。缺了就停，不要改查个人库。
+- 项目特有卡写入当前项目库。只有通用、可跨项目复用的个人经验卡，或 `project=personal` / `kmind_experience_capture`，写入个人经验库。
 - **功能树**：项目 vault 根目录始终维护 **`FEATURE_TREE.md`**（init / setup agent 会 ensure）。整理前对照表盘点；capture 后把行标为 `done` + 资产 id。可用 `kmind feature-tree ensure`。
 - **写代码 / 做计划前查库（场景召回）**：需求评估、架构设计、写开发计划、改模块 / 建表 / 定方案 / 多 I/O·并发·性能类实现 / 疑似踩坑 → **必须先** `kmind_pack`（可加 `kmind_search`）。查询词用**场景**（如「串行 await」「多请求并行」「扇出限流」），禁止只用仓库名；禁止盲写导致重复造轮子。
 - **命中后用法**：把模式卡的「适用场景 / 适用边界 / 实现方式 / 红线」写入方案，再按当前仓补代码锚点。
-- **定案后沉淀**：决策闭合、踩坑、可复用实践 → `kmind_capture_suggest` → `kmind_capture`（若 `capture.twoPhase=true` 则 `kmind_capture_propose` → 确认 → `kmind_capture_commit`）；用户不必说「记一下」。跨项目套路写入**个人经验**（`best_practice`/`pitfall`/`problem_solution`），正文必须含 `## 适用场景`、`## 适用边界` 与可核对的 `## 验证方式`。
+- **每轮评估并直接写入**：每轮对话结束都评估是否新增或更新。决策闭合、踩坑、可复用实践 → `kmind_capture_suggest` → 直接 `kmind_capture`（若 `capture.twoPhase=true` 则 `kmind_capture_propose` → `kmind_capture_commit`），不等人工确认。闲聊、格式化、单行修复、纯状态回报不写。用户不必说「记一下」。跨项目套路写入**个人经验**（`best_practice`/`pitfall`/`problem_solution`），正文必须含 `## 适用场景`、`## 适用边界` 与可核对的 `## 验证方式`。
 - **召回可证**：套用模式后打 `kmind_recall_feedback`；周期看 `kmind_recall_stats` emptyRate。
 - 知识随 git 流动；禁止把 `raw/`、`index.db`、密钥提交进共享仓。
 - 禁止把 Skills / 工具安装说明写入业务知识卡。
@@ -115,7 +117,7 @@ kmind_coverage  project=<project>  topic=<主题>
 2. **召回**：答库内问题优先 **`kmind_pack`**（focus+邻域+锚点）；仅列候选时用 `kmind_search`  
 3. **判重**：同主题则更新语义（新卡 + `related`/`supersedes` 点名旧 id）  
 4. **深挖（强制）**：涉及代码则 Codegraph/读码  
-5. **`kmind_capture_suggest`**（强制）→ 展示 duplicates/type/hub/links；人确认后把 `apply`（尤其 `type`）回灌  
+5. **`kmind_capture_suggest`**（强制）→ 查看 duplicates/type/hub/links；结论已闭合就把 `apply`（尤其 `type`）直接回灌，不等人工确认  
 6. **`kmind_capture`**：按该 type 的 guidance/scaffold；挂图  
 7. **验收**：`kmind_related` 有边；必要时对主题再跑 `kmind_coverage`  
 

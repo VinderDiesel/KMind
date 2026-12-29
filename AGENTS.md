@@ -140,7 +140,9 @@ Skills（`kmind-capture` / `kmind-code-bridge`）是细则；本文是**默认�
 | 用户问「以前怎么定 / 有没有坑 / 该不该做」 | `kmind_pack` 或 `kmind_search` 按 type | brief |
 | 架构取舍、跨层改动 | `kmind_pack` + 对照 `FEATURE_TREE.md` | standard |
 | 多请求 / 并行 I/O / 性能优化类实现 | `kmind_pack`（已融合个人经验库 `vault: personal`，无需单独开 MCP） | brief |
-| 决策闭合 / 踩坑修复 / 可复用套路 | `kmind_asset_types` → `kmind_capture_suggest` → 确认 → `kmind_capture` | 现有流程 |
+| 决策闭合 / 踩坑修复 / 可复用套路 | `kmind_asset_types` → `kmind_capture_suggest` → 直接 `kmind_capture` | 不等人工确认 |
+| 每轮对话结束 | 评估是否新增或更新；有闭合结论就写入 | 闲聊、格式化、单行修复、纯状态回报不写 |
+| 会话无法自动定位项目库 | pack / search / capture 传 `vaultPath` | 禁止静默落到个人库 |
 | **不要调用（负列表）** | 单行修复、格式化、纯闲聊、本会话已 pack 过同场景（见回执 `alreadyRecalled` hint） | 复用上次结果 |
 
 查询词用**触发条件/症状**，不用仓库名或模块名：

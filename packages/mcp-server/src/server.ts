@@ -23,6 +23,12 @@ import {
 import type { KMindConfig } from '@kmind/shared';
 import { MCP_TOOLS } from './tools.js';
 import { handleToolCall } from './handlers.js';
+import {
+  missingVaultPathError,
+  resolveExplicitProjectVault,
+  toolNeedsProjectVault,
+  type LocateMode,
+} from './vault-locate.js';
 export interface McpRuntime {
   vault: Vault;
   store: SqliteStore;
@@ -31,6 +37,10 @@ export interface McpRuntime {
   personalVaultPath?: string | null;
   projectVaultPath?: string | null;
   personalVaultAvailable: boolean;
+  personalVault?: Vault | null;
+  personalStore?: SqliteStore | null;
+  personalEngine?: QueryEngine | null;
+  locateMode?: LocateMode;
 }
 
 export interface McpHttpOptions {
@@ -67,7 +77,7 @@ async function tryPersonalHolder(): Promise<{
 
 /**
  * Open vault + store + query engine for MCP.
- * When cwd has `.kmind-knowledge/`, fuse with personal vault for search/pack.
+ * When the opened vault is a project `.kmind-knowledge`, fuse with the personal vault for search/pack. MCP startup must pass an explicit vault and must not treat process cwd as the session project.
  */
 export async function createMcpRuntime(vaultRoot?: string): Promise<McpRuntime> {
   const root = await resolveVaultRoot({ explicit: vaultRoot });
@@ -81,6 +91,9 @@ export async function createMcpRuntime(vaultRoot?: string): Promise<McpRuntime> 
 
   const isProject = root.split(/[/\\]/).includes(PROJECT_VAULT_DIRNAME);
   const personal = isProject ? await tryPersonalHolder() : null;
+  const personalSelf = !isProject
+    ? { vault, store, engine: createQueryEngine(vault, store) }
+    : null;
 
   let engine: QueryEngine;
   if (isProject && personal) {
@@ -112,6 +125,10 @@ export async function createMcpRuntime(vaultRoot?: string): Promise<McpRuntime> 
     projectVaultPath: isProject ? root : null,
     personalVaultPath: personal?.vault.root ?? (isProject ? null : root),
     personalVaultAvailable: Boolean(personal) || (!isProject && (await vault.exists())),
+    personalVault: personal?.vault ?? personalSelf?.vault ?? null,
+    personalStore: personal?.store ?? personalSelf?.store ?? null,
+    personalEngine: personal?.engine ?? personalSelf?.engine ?? null,
+    locateMode: isProject ? 'pin' : 'unresolved',
   };
 }
 
@@ -160,26 +177,36 @@ export function createMcpSdkServer(
   );
 
   let current = runtime;
+  let sessionLocateMode: LocateMode = options.followClientRoots
+    ? 'unresolved'
+    : runtime.projectVaultPath
+      ? 'pin'
+      : 'unresolved';
   let rootsSync: Promise<void> = Promise.resolve();
+  const runtimes = new Map<string, McpRuntime>([[runtime.vault.root, runtime]]);
+  const runtimeFor = async (root: string): Promise<McpRuntime> => {
+    const cached = runtimes.get(root);
+    if (cached) return cached;
+    const next = await createMcpRuntime(root);
+    runtimes.set(root, next);
+    return next;
+  };
+  const syncFromRoots = (): void => {
+    if (!options.followClientRoots) return;
+    rootsSync = rootsSync
+      .then(async () => {
+        const root = await vaultRootFromClientRoots(server);
+        if (!root) return;
+        const next = await runtimeFor(root);
+        current = next;
+        sessionLocateMode = next.projectVaultPath ? 'roots' : 'unresolved';
+      })
+      .catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : String(err);
+        process.stderr.write(`[kmind] roots sync failed, keep ${current.vault.root}: ${message}\n`);
+      });
+  };
   if (options.followClientRoots) {
-    const runtimes = new Map<string, McpRuntime>([[runtime.vault.root, runtime]]);
-    const syncFromRoots = (): void => {
-      rootsSync = rootsSync
-        .then(async () => {
-          const root = await vaultRootFromClientRoots(server);
-          if (!root || root === current.vault.root) return;
-          let next = runtimes.get(root);
-          if (!next) {
-            next = await createMcpRuntime(root);
-            runtimes.set(root, next);
-          }
-          current = next;
-        })
-        .catch((err: unknown) => {
-          const message = err instanceof Error ? err.message : String(err);
-          process.stderr.write(`[kmind] roots sync failed, keep ${current.vault.root}: ${message}\n`);
-        });
-    };
     server.oninitialized = syncFromRoots;
     server.setNotificationHandler(RootsListChangedNotificationSchema, async () => {
       syncFromRoots();
@@ -195,21 +222,61 @@ export function createMcpSdkServer(
   }));
 
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
+    if (options.followClientRoots && !current.projectVaultPath) {
+      syncFromRoots();
+    }
     await rootsSync;
-    const rt = current;
-    return handleToolCall(
-      req.params.name,
-      req.params.arguments as Record<string, unknown>,
-      {
-        vault: rt.vault,
-        engine: rt.engine,
-        store: rt.store,
-        autoApprove: rt.config.mcp.autoApprove,
-        personalVaultPath: rt.personalVaultPath,
-        projectVaultPath: rt.projectVaultPath,
-        personalVaultAvailable: rt.personalVaultAvailable,
-      },
-    );
+    const args = (req.params.arguments ?? {}) as Record<string, unknown>;
+    let rt = current;
+    let locateMode = sessionLocateMode;
+    const explicit =
+      typeof args.vaultPath === 'string' ? args.vaultPath.trim() : '';
+    if (explicit) {
+      try {
+        const root = await resolveExplicitProjectVault(explicit);
+        rt = await runtimeFor(root);
+        locateMode = 'explicit';
+      } catch (err) {
+        return {
+          content: [
+            {
+              type: 'text' as const,
+              text: JSON.stringify({
+                error: 'invalid_vault_path',
+                message: err instanceof Error ? err.message : String(err),
+              }),
+            },
+          ],
+          isError: true,
+        };
+      }
+    } else if (
+      toolNeedsProjectVault(req.params.name, args) &&
+      !rt.projectVaultPath
+    ) {
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: JSON.stringify(missingVaultPathError()),
+          },
+        ],
+        isError: true,
+      };
+    }
+    return handleToolCall(req.params.name, args, {
+      vault: rt.vault,
+      engine: rt.engine,
+      store: rt.store,
+      autoApprove: rt.config.mcp.autoApprove,
+      personalVaultPath: rt.personalVaultPath,
+      projectVaultPath: rt.projectVaultPath,
+      personalVaultAvailable: rt.personalVaultAvailable,
+      personalVault: rt.personalVault,
+      personalStore: rt.personalStore,
+      personalEngine: rt.personalEngine,
+      locateMode,
+    });
   });
 
   return server;
@@ -220,7 +287,9 @@ export function createMcpSdkServer(
  * Without an explicit `--vault`, follows the client's workspace roots.
  */
 export async function startMcpServer(vaultRoot?: string): Promise<void> {
-  const runtime = await createMcpRuntime(vaultRoot);
+  const runtime = await createMcpRuntime(
+    vaultRoot ?? (await resolvePersonalVaultRoot()),
+  );
   const server = createMcpSdkServer(runtime, { followClientRoots: !vaultRoot });
   const transport = new StdioServerTransport();
   await server.connect(transport);
@@ -235,10 +304,12 @@ export async function startMcpHttpServer(
 ): Promise<McpHttpServer> {
   const host = options.host ?? '127.0.0.1';
   const port = options.port ?? 7822;
-  const runtime = await createMcpRuntime(options.vaultRoot);
+  const runtime = await createMcpRuntime(
+    options.vaultRoot ?? (await resolvePersonalVaultRoot()),
+  );
 
   const httpServer = createServer((req, res) => {
-    void handleHttpRequest(runtime, req, res);
+    void handleHttpRequest(runtime, !options.vaultRoot, req, res);
   });
 
   await new Promise<void>((resolve, reject) => {
@@ -263,6 +334,7 @@ export async function startMcpHttpServer(
 
 async function handleHttpRequest(
   runtime: McpRuntime,
+  followClientRoots: boolean,
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
@@ -281,7 +353,7 @@ async function handleHttpRequest(
   }
 
   try {
-    const server = createMcpSdkServer(runtime);
+    const server = createMcpSdkServer(runtime, { followClientRoots });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
     });

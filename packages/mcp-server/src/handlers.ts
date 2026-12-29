@@ -45,6 +45,7 @@ import {
   DEFAULT_PACK_MAX_CHARS,
   createCaptureProposal,
   commitCaptureProposal,
+  loadCaptureProposal,
   addIndustry,
   addLanguage,
   approveExperienceCandidate,
@@ -119,6 +120,31 @@ export interface HandlerContext {
   personalVaultPath?: string | null;
   projectVaultPath?: string | null;
   personalVaultAvailable?: boolean;
+  personalVault?: Vault | null;
+  personalStore?: SqliteStore | null;
+  personalEngine?: QueryEngine | null;
+  /** How this call resolved the project vault. */
+  locateMode?: 'roots' | 'explicit' | 'pin' | 'unresolved';
+}
+
+function personalWriteContext(ctx: HandlerContext): HandlerContext {
+  if (!ctx.personalVault || !ctx.personalStore || !ctx.personalEngine) {
+    return ctx;
+  }
+  return {
+    ...ctx,
+    vault: ctx.personalVault,
+    store: ctx.personalStore,
+    engine: ctx.personalEngine,
+    assetTypes: undefined,
+  };
+}
+
+function wantsPersonalWrite(name: string, args: Record<string, unknown>): boolean {
+  if (name.startsWith('kmind_experience_')) return true;
+  if (name === 'kmind_capture_commit') return false;
+  const project = typeof args.project === 'string' ? args.project.trim() : '';
+  return project === 'personal';
 }
 
 const cache = new LruTtlCache<unknown>(256, 30_000);
@@ -131,6 +157,10 @@ export async function handleToolCall(
   args: Record<string, unknown> | undefined,
   ctx: HandlerContext,
 ): Promise<{ content: Array<{ type: 'text'; text: string }>; isError?: boolean }> {
+  const callArgs = args ?? {};
+  if (wantsPersonalWrite(name, callArgs)) {
+    ctx = personalWriteContext(ctx);
+  }
   const tool = MCP_TOOLS.find((t) => t.name === name);
   const audit = new AuditLogger(ctx.vault.auditDir);
   const effect: ToolEffect = tool?.effect ?? 'sensitive';
@@ -152,7 +182,7 @@ export async function handleToolCall(
   }
 
   try {
-    const result = await dispatch(name, args ?? {}, ctx);
+    const result = await dispatch(name, callArgs, ctx);
     return textResult(result);
   } catch (err) {
     return textResult(
@@ -182,7 +212,7 @@ async function dispatch(
 ): Promise<unknown> {
   switch (name) {
     case 'kmind_search': {
-      const key = `search:${JSON.stringify(args)}`;
+      const key = `search:${ctx.vault.root}:${JSON.stringify(args)}`;
       const query = String(args.query ?? '');
       const project =
         typeof args.project === 'string' && args.project.trim()
@@ -262,6 +292,7 @@ async function dispatch(
         personalVault: ctx.personalVaultPath ?? null,
         personalVaultAvailable: Boolean(ctx.personalVaultAvailable),
         writeVault: ctx.vault.root,
+        locateMode: ctx.locateMode ?? (ctx.projectVaultPath ? 'pin' : 'unresolved'),
       };
     }
     case 'kmind_get': {
@@ -465,7 +496,7 @@ async function dispatch(
     case 'kmind_related': {
       const id = String(args.id);
       const depth = Number(args.depth ?? 1);
-      const key = `related:${id}:${depth}`;
+      const key = `related:${ctx.vault.root}:${id}:${depth}`;
       const hit = cache.get(key);
       if (hit) return hit;
       const related = await ctx.engine.related(id, depth);
@@ -475,7 +506,7 @@ async function dispatch(
     }
     case 'kmind_status': {
       // Short TTL: assetCount changes after capture/compile.
-      const key = 'status';
+      const key = `status:${ctx.vault.root}`;
       const hit = cache.get(key);
       if (hit) return hit;
       const status = await ctx.engine.status();
@@ -863,6 +894,7 @@ async function dispatch(
         proposed: true,
         proposalId: proposal.id,
         status: proposal.status,
+        writeVault: ctx.vault.root,
         note: 'Staged only — call kmind_capture_commit with proposalId to write knowledge',
       };
     }
@@ -872,7 +904,20 @@ async function dispatch(
         return { error: 'invalid_args', suggestion: 'proposalId required' };
       }
       try {
-        const result = await commitCaptureProposal(ctx.vault, proposalId, {
+        let commitCtx = ctx;
+        const onProject = await loadCaptureProposal(ctx.vault, proposalId);
+        if (
+          !onProject &&
+          ctx.personalVault &&
+          ctx.personalVault.root !== ctx.vault.root
+        ) {
+          const onPersonal = await loadCaptureProposal(
+            ctx.personalVault,
+            proposalId,
+          );
+          if (onPersonal) commitCtx = personalWriteContext(ctx);
+        }
+        const result = await commitCaptureProposal(commitCtx.vault, proposalId, {
           execute: async (fields) => {
             const nested = await dispatch(
               'kmind_capture',
@@ -886,7 +931,7 @@ async function dispatch(
                 links: fields.links,
                 bootstrapTask: fields.bootstrapTask,
               },
-              ctx,
+              commitCtx,
             );
             const captured = nested as {
               captured?: boolean;
@@ -901,7 +946,7 @@ async function dispatch(
                 suggestion: JSON.stringify(nested).slice(0, 400),
               });
             }
-            const afterAssets = await ctx.store.queryAssets({
+            const afterAssets = await commitCtx.store.queryAssets({
               project: fields.project,
               limit: 100_000,
             });
@@ -916,6 +961,7 @@ async function dispatch(
           proposalId: result.proposal.id,
           assetId: result.assetId,
           status: result.proposal.status,
+          writeVault: commitCtx.vault.root,
         };
       } catch (err) {
         return {
@@ -1167,7 +1213,7 @@ async function dispatch(
         incremental: true,
         force: false,
       });
-      cache.delete('status');
+      cache.delete(`status:${ctx.vault.root}`);
       const afterAssets = await ctx.store.queryAssets({
         project,
         limit: 100_000,
@@ -1225,6 +1271,7 @@ async function dispatch(
         relativePath,
         title,
         type,
+        writeVault: ctx.vault.root,
         ...(applicability ? { applicability } : {}),
         compile: result,
         coverage: {
@@ -1287,7 +1334,7 @@ async function dispatch(
         format === 'git'
           ? await importer.importFromDirectory(input, { merge, conflict })
           : await importer.importFromTarGz(input, { merge, conflict });
-      cache.delete('status');
+      cache.delete(`status:${ctx.vault.root}`);
       return { imported: true, input, format, merge, conflict, result };
     }
     case 'kmind_experience_taxonomy': {
@@ -1418,7 +1465,7 @@ async function dispatch(
         String(args.type ?? 'pitfall'),
       );
       const deps = await experienceCaptureDeps(ctx);
-      return capturePersonalExperience(ctx.vault, deps, {
+      const captured = await capturePersonalExperience(ctx.vault, deps, {
         content,
         title: args.title ? String(args.title) : undefined,
         type: typeParse.success ? typeParse.data : 'pitfall',
@@ -1426,6 +1473,7 @@ async function dispatch(
         industry: String(args.industry ?? GENERAL_INDUSTRY_ID),
         sourceKind: 'agent',
       });
+      return { ...captured, writeVault: ctx.vault.root };
     }
     case 'kmind_experience_mine': {
       const action = String(args.action ?? 'list');

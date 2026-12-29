@@ -42,20 +42,38 @@ describe('createMcpSdkServer followClientRoots', () => {
 
   async function connect(
     roots: { current: string[] },
-    options: { followClientRoots: boolean },
+    options: { followClientRoots: boolean; advertiseRoots?: boolean },
   ): Promise<Client> {
     const runtime = await createMcpRuntime(personal);
     const server = createMcpSdkServer(runtime, options);
+    const advertiseRoots = options.advertiseRoots !== false;
     const client = new Client(
       { name: 'roots-test', version: '1.0.0' },
-      { capabilities: { roots: { listChanged: true } } },
+      advertiseRoots ? { capabilities: { roots: { listChanged: true } } } : {},
     );
-    client.setRequestHandler(ListRootsRequestSchema, async () => ({
-      roots: roots.current.map((p) => ({ uri: pathToFileURL(p).href })),
-    }));
+    if (advertiseRoots) {
+      client.setRequestHandler(ListRootsRequestSchema, async () => ({
+        roots: roots.current.map((p) => ({ uri: pathToFileURL(p).href })),
+      }));
+    }
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
     return client;
+  }
+
+  async function callJson(
+    client: Client,
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<{ isError?: boolean; body: Record<string, unknown> }> {
+    const res = (await client.callTool({ name, arguments: args })) as {
+      isError?: boolean;
+      content: Array<{ text: string }>;
+    };
+    return {
+      isError: res.isError,
+      body: JSON.parse(res.content[0]!.text) as Record<string, unknown>,
+    };
   }
 
   async function vaults(client: Client): Promise<VaultsReply> {
@@ -117,6 +135,54 @@ describe('createMcpSdkServer followClientRoots', () => {
     const client = await connect({ current: [repo] }, { followClientRoots: false });
 
     expect((await vaults(client)).writeVault).toBe(personal);
+    await client.close();
+  });
+
+  it('given client without roots when pack omits vaultPath then rejects instead of personal fallback', async () => {
+    const client = await connect(
+      { current: [] },
+      { followClientRoots: true, advertiseRoots: false },
+    );
+
+    const reply = await callJson(client, 'kmind_pack', {
+      query: '会话定位',
+      detail: 'brief',
+    });
+
+    expect(reply.isError).toBe(true);
+    expect(reply.body.error).toBe('vault_path_required');
+    await client.close();
+  });
+
+  it('given explicit vaultPath when session cannot locate then opens that project vault', async () => {
+    const repo = await makeProject('repo-a');
+    const client = await connect(
+      { current: [] },
+      { followClientRoots: true, advertiseRoots: false },
+    );
+
+    const located = await callJson(client, 'kmind_vaults', {
+      vaultPath: repo,
+    });
+    const pack = await callJson(client, 'kmind_status', {
+      vaultPath: path.join(repo, PROJECT_VAULT_DIRNAME),
+    });
+
+    expect(located.body.projectVault).toBe(path.join(repo, PROJECT_VAULT_DIRNAME));
+    expect(located.body.personalVault).toBe(personal);
+    expect(located.body.locateMode).toBe('explicit');
+    expect(pack.isError).not.toBe(true);
+    await client.close();
+  });
+
+  it('given workspace root when vaults called then reports roots locate and personal vault', async () => {
+    const repo = await makeProject('repo-a');
+    const client = await connect({ current: [repo] }, { followClientRoots: true });
+    const reply = await callJson(client, 'kmind_vaults', {});
+
+    expect(reply.body.projectVault).toBe(path.join(repo, PROJECT_VAULT_DIRNAME));
+    expect(reply.body.personalVault).toBe(personal);
+    expect(reply.body.locateMode).toBe('roots');
     await client.close();
   });
 });
