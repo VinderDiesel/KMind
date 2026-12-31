@@ -12,15 +12,15 @@ Unify Claude Code, Cursor, Qoder, Codex & Kiro sessions into a queryable knowled
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 [![MCP](https://img.shields.io/badge/MCP-Compatible-purple)](https://modelcontextprotocol.io)
 
-### Agent 一句话接入（Cursor / Kiro / Claude Code…）
+### Agent 一句话安装或更新（Cursor / Qoder / Kiro / Hermes / DeepSeek Harness…）
 
-把下面整段复制给你当前的 AI Agent，人只需在结束后 **Reload Window / 重启 Agent** 一次：
+把下面整段复制给你当前的 AI Agent。首次安装和后续更新都走同一段；人只需在结束后 **Reload Window / 重启 Agent** 一次：
 
 ```text
-请在当前仓库根目录把 KMind 装好并接入本 IDE：若本机没有 `kmind` 命令，先 clone git@git.frontnode.net:di/kmind.git，在该仓执行 `pnpm install && pnpm build`，确保 `~/.local/bin` 在 PATH；然后回到我当前业务仓根目录执行 `kmind setup agent <本IDE：trae|trae-cn|cursor|qoder|qoder-cn|claude-code|codex|kiro|deepseek-harness>`（一条命令完成 MCP 注入 + skills + AGENTS/CLAUDE 协议段 + doctor 自检），再 `kmind status` 确认 vault 指向 `.kmind-knowledge/` 且 MCP 已钉死；不要手动改 mcp.json；最后告诉我需要 Reload Window。之后写代码前按 AGENTS.md 触发信号表先 `kmind_pack`（场景词、brief 一次），定案后 `kmind_capture_suggest`→`kmind_capture`。
+请把 KMind 安装或更新到本机，并接入当前 Agent：若本机还没有 kmind 源码仓，先 clone git@git.frontnode.net:di/kmind.git；若已有源码仓，在该仓执行 git pull。然后在 kmind 仓执行 `pnpm install && pnpm build`，确保 `~/.local/bin` 在 PATH 且 `kmind --help` 可用。接着回到当前业务仓根目录执行 `kmind setup agent <本IDE：trae|trae-cn|cursor|qoder|qoder-cn|claude-code|codex|kiro|hermes|deepseek-harness|openclaw>`（重跑同一命令即可更新 MCP、skills、会话定位组件和 AGENTS/CLAUDE 协议段，并完成 doctor 自检），再 `kmind plugin doctor <本IDE>` 与 `kmind status`。全局 MCP 不要写 `--vault` pin；当前会话应定位到本仓 `.kmind-knowledge/`，定位失败时项目工具必须传 `vaultPath`，不要改查个人库，也不要手改 mcp.json。最后告诉我需要 Reload Window / 重启 Agent。之后写代码前按 AGENTS.md 触发信号表先 `kmind_pack`（场景词、brief 一次），定案后先完整回复用户。仅在随后进入知识库整理时才写「本次对话任务已结束。」再提示整理（不影响代码功能，可离开或等待），然后 `kmind_capture_suggest`→`kmind_capture`。没有后续知识库流程时不要写这句。
 ```
 
-示例（Cursor）：把 `<本IDE：…>` 换成 `cursor`。Kiro 用 `kiro`。已装过 CLI 时可从 `kmind setup …` 起跑。
+示例（Cursor）：把 `<本IDE：…>` 换成 `cursor`。Qoder CN 用 `qoder-cn`，Hermes 用 `hermes`，DeepSeek Harness 用 `deepseek-harness`。已装过 CLI 时仍先更新源码并 `pnpm build`，再重跑 `kmind setup agent`。
 
 ### 三种接入方式
 
@@ -203,7 +203,7 @@ git commit -m "chore: add team KMind project vault"
 ```
 
 **进 git**：`knowledge/`、`ontology/`、`asset-types/`、`config.yaml`、`FEATURE_TREE.md`、`.gitignore`  
-**禁止进 git**：`raw/`、`index.db`、`audit/`、会话全文、密钥
+**禁止进 git**：`raw/`、`index.db`、`audit/`、`run/`、会话全文、密钥
 
 | 行为 | 谁做 | 说明 |
 |:---|:---|:---|
@@ -310,7 +310,7 @@ MCP：`kmind_bootstrap_preview` / `status` / `mark` / `delegate`；capture 可�
 | **案例分析** | 沿 `problem` → `problem_solution`（solves）→ `outcome`（verifies），旁路 `pitfall` |
 | **架构设计** | `architecture_design` + `best_practice` + `pitfall` + 必要 `code_snippet`；推翻旧论须 `supersedes` |
 | **写代码前** | `kmind_pack` / `kmind_search`（防重复造轮子 / 重复建表）。默认不返回已废弃、已过期、已被替代的卡 |
-| **定案后** | `kmind_capture_suggest` → 人确认 → `kmind_capture`（用户不必说「记一下」；选对九类 type） |
+| **定案后** | 先完整回复用户。仅在随后进入知识库整理时才写「本次对话任务已结束。」再提示整理（不影响代码功能，可离开或等待）；然后 `kmind_capture_suggest` → `kmind_capture`（用户不必说「记一下」；选对九类 type）。没有后续知识库流程时不要写这句 |
 | **首次整理系统** | `kmind bootstrap wizard`（推荐）；或 `bootstrap run --write` → **coverage** |
 | **查代码结构** | Codegraph（`codegraph_explore`）；决策/业务/踩坑仍走 KMind（ADR-003） |
 

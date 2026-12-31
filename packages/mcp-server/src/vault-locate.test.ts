@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createVault, PROJECT_VAULT_DIRNAME } from '@kmind/core';
 import {
+  missingVaultPathError,
   resolveExplicitProjectVault,
   toolNeedsProjectVault,
 } from './vault-locate.js';
@@ -46,5 +47,17 @@ describe('vault-locate', () => {
     ).toBe(false);
     expect(toolNeedsProjectVault('kmind_experience_capture', {})).toBe(false);
     expect(toolNeedsProjectVault('kmind_vaults', {})).toBe(false);
+  });
+
+  it('given missing vault path when missingVaultPathError then includes one-shot repair', () => {
+    expect(missingVaultPathError()).toEqual({
+      error: 'vault_path_required',
+      suggestion:
+        '当前会话没有定位到项目知识库。请传入 vaultPath（项目根目录或该项目的 .kmind-knowledge 绝对路径）。共享宿主的进程目录不能当作会话项目。',
+      repair: {
+        retryOnceWithVaultPath: true,
+        fix: 'kmind setup agent <platform>',
+      },
+    });
   });
 });

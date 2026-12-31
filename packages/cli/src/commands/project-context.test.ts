@@ -65,6 +65,22 @@ describe('installProjectAgentContext', () => {
     expect(readFileSync(path.join(dir, 'AGENTS.md'), 'utf8')).toContain(
       KMIND_SECTION_START,
     );
+    const agents = readFileSync(path.join(dir, 'AGENTS.md'), 'utf8');
+    expect(agents).toContain('本次对话任务已结束');
+    expect(agents).toContain('接下来进入知识库整理阶段');
+    expect(agents).toContain('没有后续知识库流程');
+    expect(agents).toContain('不要**写「本次对话任务已结束。」');
+  });
+
+  it('given empty cwd when install then AGENTS protocol mentions fail-once circuit breaker', async () => {
+    await installProjectAgentContext(dir);
+    const body = readFileSync(path.join(dir, 'AGENTS.md'), 'utf8');
+    expect(body).toContain('.kmind-knowledge/run/agent-health.json');
+    expect(body).toContain('只诊断一次');
+    expect(body).toContain('禁止 clone');
+    expect(body).toContain('--platform');
+    expect(body).toContain('cli_missing');
+    expect(body).toContain('损坏');
   });
 
   it('given existing AGENTS.md when install then appends kmind section', async () => {

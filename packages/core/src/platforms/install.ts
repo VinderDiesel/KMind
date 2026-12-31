@@ -5,10 +5,12 @@ import {
   type PlatformDescriptor,
   type PluginLedgerEntry,
 } from '@kmind/shared';
-import { projectVaultPath } from '../storage/resolve-vault.js';
 import { assertPlatformDetected, detectPlatform } from './detect.js';
 import { loadPluginLedger, upsertPluginLedgerEntry } from './ledger.js';
-import { buildKmindMcpEntry, isKmindStdioEntryForCli } from './mcp-entry.js';
+import {
+  buildKmindMcpEntry,
+  isKmindProjectLaunch,
+} from './mcp-entry.js';
 import {
   mergePlatformMcpConfig,
   mergeCordisPatchConfig,
@@ -47,10 +49,10 @@ export interface InstallPlatformOptions extends HomedirOptions {
   force?: boolean;
   /**
    * Repo root for `install.projectMcpConfigPath` descriptors. Project-scope
-   * targets pin `--vault <repoRoot>/.kmind-knowledge`; global-scope targets
-   * are never pinned, so one machine-wide config can serve every workspace.
-   * Cursor, Qoder, Hermes, and DeepSeek Harness also install a session
-   * locator that injects `vaultPath` for the open project.
+   * targets write a portable `--vault .kmind-knowledge` pin, not an absolute
+   * path; global-scope targets are never pinned, so one machine-wide config
+   * can serve every workspace. Cursor, Qoder, Hermes, and DeepSeek Harness
+   * also install a session locator that injects `vaultPath` for the open project.
    */
   repoRoot?: string;
 }
@@ -153,22 +155,25 @@ export async function installPlatform(
           );
         }
         for (const target of targets) {
-          const serverEntry = buildKmindMcpEntry({
-            cliEntry: options.cliEntry || 'kmind',
-            http: options.http,
-            vault:
-              target.scope === 'project' && options.repoRoot
-                ? projectVaultPath(options.repoRoot)
-                : undefined,
-          });
+          const serverEntry =
+            target.scope === 'project'
+              ? buildKmindMcpEntry({
+                  cliEntry: options.cliEntry || 'kmind',
+                  http: options.http,
+                  launch: 'portable',
+                  vault: '.kmind-knowledge',
+                })
+              : buildKmindMcpEntry({
+                  cliEntry: options.cliEntry || 'kmind',
+                  http: options.http,
+                });
           const overwriteManaged =
             managedPaths.has(path.resolve(target.path)) ||
             (target.scope === 'project' &&
-              (await projectEntryIsSameCli(
+              (await projectEntryIsKmindLaunch(
                 target.path,
                 descriptor.install.format,
                 descriptor.install.mcpKeyPath,
-                options.cliEntry,
               )));
           mcpResults.push(
             await mergePlatformMcpConfig(descriptor, {
@@ -361,16 +366,15 @@ async function dirExists(p: string): Promise<boolean> {
 }
 
 /**
- * Project configs may still hold an unpinned kmind entry from the roots-only
- * install. Rewrite that entry when it launches this same CLI.
+ * Project configs may still hold a machine-local kmind launch. Rewrite any
+ * existing KMind stdio entry so committed project MCP stays portable.
  */
-async function projectEntryIsSameCli(
+async function projectEntryIsKmindLaunch(
   targetPath: string,
   format: PlatformDescriptor['install']['format'],
   mcpKeyPath: string[] | undefined,
-  cliEntry: string,
 ): Promise<boolean> {
-  if (!mcpKeyPath || !cliEntry) return false;
+  if (!mcpKeyPath) return false;
   try {
     const raw = await fs.readFile(targetPath, 'utf8');
     const parsed = parseConfig(raw, format);
@@ -381,7 +385,7 @@ async function projectEntryIsSameCli(
       }
       current = (current as Record<string, unknown>)[key];
     }
-    return isKmindStdioEntryForCli(current, cliEntry);
+    return isKmindProjectLaunch(current);
   } catch {
     return false;
   }

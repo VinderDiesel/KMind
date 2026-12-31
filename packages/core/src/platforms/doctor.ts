@@ -14,6 +14,7 @@ import {
 import { expandUserPath, type HomedirOptions } from './paths.js';
 import { getPlatformDescriptor, loadPlatformRegistry } from './registry.js';
 import { cursorVaultHookInstalled } from './cursor-hooks.js';
+import { isMachineLocalKmindEntry } from './mcp-entry.js';
 import {
   DSH_VAULT_PLUGIN_NAME,
   dshPatchPath,
@@ -32,6 +33,7 @@ export type DoctorCode =
   | 'not_installed'
   | 'config_missing_key'
   | 'global_vault_mispin'
+  | 'mcp_entry_machine_local'
   | 'cursor_vault_hook_missing'
   | 'session_vault_locator_missing';
 
@@ -203,6 +205,14 @@ async function doctorDescriptor(
                 `Global MCP config ${mcpPath} pins project vault ` +
                 `--vault ${pinned}; rerun \`kmind plugin install ${descriptor.id}\` ` +
                 '(global entries must not pin a project vault)',
+            });
+          }
+          if (target.scope === 'project' && isMachineLocalKmindEntry(kmindEntry)) {
+            checks.push({
+              code: 'mcp_entry_machine_local',
+              ok: false,
+              message:
+                `Project MCP ${mcpPath} launches a machine-local path; run \`kmind setup agent ${descriptor.id} --project-path .\` to rewrite a portable entry`,
             });
           }
         }

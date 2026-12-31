@@ -1,5 +1,6 @@
 import {
   createVault,
+  ensureVaultIndex,
   resolveVaultRoot,
   resolvePersonalVaultRoot,
   PROJECT_VAULT_DIRNAME,
@@ -81,6 +82,7 @@ export async function resolveContext(options: {
   }
   const store = new SqliteStore(vault.indexPath);
   await store.migrate();
+  await ensureVaultIndex(vault, store);
   const registry = new OntologyRegistry();
   registry.load(await loadOntology(vault.ontologyDir));
   const evolver = new OntologyEvolver(vault.ontologyDir, registry);

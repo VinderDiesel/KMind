@@ -1,13 +1,18 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import {
+  clearAgentHealthFile,
+  collectAgentHealth,
   createVault,
   daemonPidPath,
   evaluateRecentRecall,
+  findProjectVault,
   loadEvolutionQueue,
   loadScheduleRegistry,
   resolvePersonalVaultRoot,
   scheduleRegistryPath,
+  writeAgentHealthFile,
+  type AgentHealthReport,
 } from '@kmind/core';
 import type { AppContext } from '../context.js';
 import { success } from '../exit.js';
@@ -65,6 +70,50 @@ export async function cmdDoctor(ctx: AppContext): Promise<void> {
   process.stdout.write(
     `\nOverall: ${overall} ${muted(`(vault=${ctx.vault.root})`)}\n`,
   );
+}
+
+/**
+ * One-shot Agent diagnosis. Does not require a ready vault context.
+ */
+export async function cmdDoctorAgent(options: {
+  json?: boolean;
+  platform?: string;
+  cwd?: string;
+  writeHealth?: boolean;
+}): Promise<AgentHealthReport> {
+  const cwd = options.cwd ?? process.cwd();
+  const report = await collectAgentHealth({
+    cwd,
+    platform: options.platform,
+  });
+  if (options.writeHealth) {
+    const vaultRoot = await findProjectVault(cwd);
+    if (vaultRoot) {
+      if (report.ok) {
+        await clearAgentHealthFile(vaultRoot);
+      } else {
+        await writeAgentHealthFile(vaultRoot, report);
+      }
+    }
+  }
+  if (options.json) {
+    success(report, true);
+    return report;
+  }
+  if (report.issues.length === 0) {
+    process.stdout.write(
+      `${badgeOk()} agent: ready ${muted(`(repo=${report.repoRoot})`)}\n`,
+    );
+    return report;
+  }
+  for (const issue of report.issues) {
+    process.stdout.write(`${badgeFail()} ${style.bold(issue.code)}: ${issue.message}\n`);
+    process.stdout.write(`      ${hint(`fix: ${issue.fix}`)}\n`);
+  }
+  process.stdout.write(
+    `\nOverall: ${style.red('issues found')} ${muted(`(repo=${report.repoRoot})`)}\n`,
+  );
+  return report;
 }
 
 async function checkPersonalVault(): Promise<DoctorCheck> {

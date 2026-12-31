@@ -12,6 +12,7 @@ import {
   createQueryEngine,
   createScopedQueryEngine,
   createVault,
+  ensureVaultIndex,
   findProjectVault,
   resolveVaultRoot,
   resolvePersonalVaultRoot,
@@ -69,6 +70,7 @@ async function tryPersonalHolder(): Promise<{
     if (config.experience?.enabled === false) return null;
     const store = new SqliteStore(vault.indexPath);
     await store.migrate();
+    await ensureVaultIndex(vault, store);
     return { vault, store, engine: createQueryEngine(vault, store) };
   } catch {
     return null;
@@ -87,6 +89,7 @@ export async function createMcpRuntime(vaultRoot?: string): Promise<McpRuntime> 
   }
   const store = new SqliteStore(vault.indexPath);
   await store.migrate();
+  await ensureVaultIndex(vault, store);
   const config = await vault.getConfig();
 
   const isProject = root.split(/[/\\]/).includes(PROJECT_VAULT_DIRNAME);

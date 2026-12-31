@@ -87,14 +87,15 @@ describe('cmdSetup', () => {
     const mcpPath = path.join(dir, '.cursor', 'mcp.json');
     expect(existsSync(mcpPath)).toBe(true);
     const mcp = JSON.parse(readFileSync(mcpPath, 'utf8')) as {
-      mcpServers: { kmind: { args: string[] } };
+      mcpServers: { kmind: { command: string; args: string[] } };
     };
-    expect(mcp.mcpServers.kmind.args).toContain('--vault');
-    expect(mcp.mcpServers.kmind.args).toContain(vaultPath);
+    expect(mcp.mcpServers.kmind).toEqual({
+      command: 'kmind',
+      args: ['--vault', '.kmind-knowledge', 'mcp-serve'],
+    });
 
     const status = await collectReadyStatus({ cwd: dir });
     expect(status.ready).toBe(true);
-    expect(status.mcpPin.pinned).toBe(true);
   });
 
   it('given separate agent home when setup then global cursor mcp stays unpinned and project mcp pins', async () => {
@@ -119,11 +120,11 @@ describe('cmdSetup', () => {
     ).toContain('kmind-inject-vault-path.mjs');
     const projectMcp = JSON.parse(
       readFileSync(path.join(dir, '.cursor', 'mcp.json'), 'utf8'),
-    ) as { mcpServers: { kmind: { args: string[] } } };
-    expect(projectMcp.mcpServers.kmind.args).toContain('--vault');
-    expect(projectMcp.mcpServers.kmind.args).toContain(
-      path.join(dir, PROJECT_VAULT_DIRNAME),
-    );
+    ) as { mcpServers: { kmind: { command: string; args: string[] } } };
+    expect(projectMcp.mcpServers.kmind).toEqual({
+      command: 'kmind',
+      args: ['--vault', '.kmind-knowledge', 'mcp-serve'],
+    });
     expect(existsSync(path.join(dir, 'AGENTS.md'))).toBe(true);
   });
 

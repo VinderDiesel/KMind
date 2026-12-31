@@ -47,8 +47,11 @@ export {
 } from './ledger.js';
 export {
   buildKmindMcpEntry,
+  isKmindProjectLaunch,
   isKmindStdioEntryForCli,
+  isMachineLocalKmindEntry,
   type BuildKmindMcpEntryOptions,
+  type McpLaunchMode,
 } from './mcp-entry.js';
 export {
   CURSOR_VAULT_HOOK_COMMAND,

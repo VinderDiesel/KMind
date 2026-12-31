@@ -91,10 +91,10 @@ export async function resolvePersonalVaultRoot(
 export async function resolveVaultRoot(
   options: ResolveVaultRootOptions = {},
 ): Promise<string> {
-  if (options.explicit !== undefined && options.explicit !== '') {
-    return path.resolve(options.explicit);
-  }
   const cwd = options.cwd ?? process.cwd();
+  if (options.explicit !== undefined && options.explicit !== '') {
+    return path.resolve(cwd, options.explicit);
+  }
   const project = await findProjectVault(cwd);
   if (project) return project;
   return resolvePersonalVaultRoot();

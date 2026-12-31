@@ -2,7 +2,10 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import { KMindConfigSchema, type KMindConfig, KMindError } from '@kmind/shared';
-import { defaultPersonalVaultPath } from './resolve-vault.js';
+import {
+  defaultPersonalVaultPath,
+  PROJECT_VAULT_DIRNAME,
+} from './resolve-vault.js';
 import { DEFAULT_ONTOLOGY } from '../ontology/default-ontology.js';
 
 export interface Vault {
@@ -71,7 +74,10 @@ class VaultImpl implements Vault {
     if (!(await this.exists())) {
       const config = KMindConfigSchema.parse({
         version: '0.1.0',
-        vaultPath: this.root,
+        vaultPath:
+          path.basename(this.root) === PROJECT_VAULT_DIRNAME
+            ? PROJECT_VAULT_DIRNAME
+            : this.root,
       });
       await this.saveConfig(config);
     }

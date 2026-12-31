@@ -17,14 +17,22 @@ description: >-
 |:---|:---|:---|
 | 怎么实现 / 谁调用 / 改了会炸哪 / 某符号在哪 | **Codegraph** | `codegraph_explore` |
 | 需求评估 / 功能问答 / 案例分析 / 架构设计 / 以前怎么定 / 有没有坑 / 最佳实践 | **KMind** | 优先 `kmind_pack`；广搜用 `kmind_search`（可按 type 多轮） |
-| 沉淀决策且涉及代码 | 先 KMind 判重，可选 Codegraph 取锚点，再 capture | 见下方 |
+| 沉淀决策且涉及代码 | 先回复用户；仅在随后进入知识库整理时才写「本次对话任务已结束。」再提示整理。然后 KMind 判重，可选 Codegraph 取锚点，再 capture | 见下方 |
 | 动手改模块/建表前 | **先 KMind** | `kmind_pack` 防团队重复造轮子 |
 
 无 `.codegraph/` 时：结构问题改用 Read/Grep；KMind 照常可用。不要替用户跑 `codegraph init`，可提示一句。
 
 团队仓若有 `.kmind-knowledge/`，MCP/CLI 自动用它（无需改 skill 参数）。
 
-**工具不可用时（三级兜底）**：MCP 工具缺失 → CLI 等价命令（`kmind pack "<场景词>" --detail brief` / `kmind search` / `kmind capture-suggest` / `kmind capture`）；CLI 也缺失 → 直读 `FEATURE_TREE.md` + `knowledge/` 并明示召回可能不全。同场景重复 pack 回执带 `alreadyRecalled` hint 时复用上次结果；空手回执带 `nextActions`，按其执行而不是回退盲搜。
+**工具不可用时（三级兜底）**：若 `.kmind-knowledge/run/agent-health.json` 存在且 `ok` 为 false，跳过 MCP 与 CLI，直读 Markdown。否则 MCP 工具缺失 → CLI 等价命令（`kmind pack "<场景词>" --detail brief` / `kmind search` / `kmind capture-suggest` / `kmind capture`）；CLI 也缺失 → 直读 `FEATURE_TREE.md` + `knowledge/` 并明示召回可能不全。同场景重复 pack 回执带 `alreadyRecalled` hint 时复用上次结果；空手回执带 `nextActions`，按其执行而不是回退盲搜。
+
+### KMind 失败时只诊断一次
+
+1. 会话开始若存在 `.kmind-knowledge/run/agent-health.json`：损坏或无法解析视为缺失，允许再诊断一次；`ok` 为 false 时本会话不调用 KMind MCP / CLI，直读 `FEATURE_TREE.md` 与 `knowledge/`，把 `issues[].fix` 告诉用户，然后继续当前需求。
+2. 否则按三级兜底召回。MCP / CLI 失败时只诊断一次：CLI 可用则运行 `kmind doctor --agent --platform <当前IDE> --json --write-health`（该命令会先尝试重建空索引）；CLI 不可用则记 `cli_missing`，并在项目库存在时写入上述熔断文件。手写 JSON 必须含 `ok:false`、`diagnosedAt`、`repoRoot`、`issues[].code/message/fix`。
+3. `vault_path_required` 时用当前工作区绝对路径补一次 `vaultPath`。仍失败则提示 `kmind setup agent <当前IDE>`。
+4. 禁止 clone、build 或安装 KMind。用户修好之前，不得为了查库阻塞当前需求。
+5. 用户完成 `issues[].fix` 后，运行 `kmind setup agent <当前IDE>` 或 `kmind doctor --agent --platform <当前IDE> --write-health`；健康时删除熔断文件，恢复正常召回。
 
 ## 场景 → 九类资产（召回时充分利用）
 
@@ -65,7 +73,7 @@ KMind 不只服务「写代码前查库」；业务逻辑、项目经验、问�
 
 1. `kmind_pack` / `kmind_search` 判重（同 kmind-capture）。
 2. 若决策绑定具体实现：对相关符号跑一次 `codegraph_explore`（有索引才做）。
-3. `kmind_capture_suggest` → 确认 → `kmind_capture`；正文末尾追加 **代码锚点**（勿粘贴大段源码）：
+3. 先完整回复用户。仅当随后进入知识库整理时，才写「本次对话任务已结束。」再提示整理（不影响代码功能，可离开或等待）。没有后续知识库流程时不要写这句。然后 `kmind_capture_suggest` → `kmind_capture`；正文末尾追加 **代码锚点**（勿粘贴大段源码）：
 
 ```markdown
 ## 代码锚点

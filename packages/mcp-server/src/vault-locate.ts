@@ -81,10 +81,15 @@ export async function resolveExplicitProjectVault(
 export function missingVaultPathError(): {
   error: 'vault_path_required';
   suggestion: string;
+  repair: { retryOnceWithVaultPath: true; fix: string };
 } {
   return {
     error: 'vault_path_required',
     suggestion:
       '当前会话没有定位到项目知识库。请传入 vaultPath（项目根目录或该项目的 .kmind-knowledge 绝对路径）。共享宿主的进程目录不能当作会话项目。',
+    repair: {
+      retryOnceWithVaultPath: true,
+      fix: 'kmind setup agent <platform>',
+    },
   };
 }

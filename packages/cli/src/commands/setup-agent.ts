@@ -3,7 +3,10 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   RULES_SECTION_LEDGER_KEY,
+  clearAgentHealthFile,
+  collectAgentHealth,
   doctorPlatform,
+  findProjectVault,
   getPlatformDescriptor,
   installPlatform,
   listPlatforms,
@@ -94,6 +97,25 @@ export async function cmdSetupAgent(
           force: options.force,
         }),
       );
+    }
+
+    if (!options.dryRun && results.length > 0) {
+      const vaultRoot = await findProjectVault(repoRoot);
+      if (vaultRoot) {
+        const platforms = ids.length > 0 ? ids : ['cursor'];
+        let allOk = true;
+        for (const platform of platforms) {
+          const health = await collectAgentHealth({
+            cwd: repoRoot,
+            homedir,
+            platform,
+          });
+          if (!health.ok) allOk = false;
+        }
+        if (allOk) {
+          await clearAgentHealthFile(vaultRoot);
+        }
+      }
     }
 
     success(

@@ -598,16 +598,17 @@ describe('platforms module', () => {
       // Scope policy: global entry must NOT pin a vault (cwd resolution);
       // project entry pins the repo's .kmind-knowledge.
       const g = JSON.parse(await fs.readFile(globalPath, 'utf8')) as {
-        mcpServers: { kmind: { args: string[] } };
+        mcpServers: { kmind: { command: string; args: string[] } };
       };
       expect(g.mcpServers.kmind.args).not.toContain('--vault');
       const pr = JSON.parse(await fs.readFile(projectPath, 'utf8')) as {
-        mcpServers: { kmind: { args: string[] } };
+        mcpServers: { kmind: { command: string; args: string[] } };
       };
-      expect(pr.mcpServers.kmind.args).toContain('--vault');
-      expect(pr.mcpServers.kmind.args).toContain(
-        path.join(repo, '.kmind-knowledge'),
-      );
+      expect(pr.mcpServers.kmind).toEqual({
+        command: 'kmind',
+        args: ['--vault', '.kmind-knowledge', 'mcp-serve'],
+      });
+      expect(g.mcpServers.kmind.command).toBe('node');
 
       await uninstallPlatform('trae', { homedir: home });
       const gAfter = JSON.parse(await fs.readFile(globalPath, 'utf8')) as {
@@ -627,15 +628,16 @@ describe('platforms module', () => {
       expect(result.mcpResults).toHaveLength(2);
       const g = JSON.parse(
         await fs.readFile(path.join(home, '.cursor', 'mcp.json'), 'utf8'),
-      ) as { mcpServers: { kmind: { args: string[] } } };
+      ) as { mcpServers: { kmind: { command: string; args: string[] } } };
       expect(g.mcpServers.kmind.args).not.toContain('--vault');
+      expect(g.mcpServers.kmind.command).toBe('node');
       const pr = JSON.parse(
         await fs.readFile(path.join(repo, '.cursor', 'mcp.json'), 'utf8'),
-      ) as { mcpServers: { kmind: { args: string[] } } };
-      expect(pr.mcpServers.kmind.args).toContain('--vault');
-      expect(pr.mcpServers.kmind.args).toContain(
-        path.join(repo, '.kmind-knowledge'),
-      );
+      ) as { mcpServers: { kmind: { command: string; args: string[] } } };
+      expect(pr.mcpServers.kmind).toEqual({
+        command: 'kmind',
+        args: ['--vault', '.kmind-knowledge', 'mcp-serve'],
+      });
       const hooks = JSON.parse(
         await fs.readFile(path.join(home, '.cursor', 'hooks.json'), 'utf8'),
       ) as { hooks: { preToolUse: Array<{ command: string }> } };
@@ -667,17 +669,52 @@ describe('platforms module', () => {
       const result = await installPlatform('cursor', repoOpts());
 
       const pr = JSON.parse(await fs.readFile(projectPath, 'utf8')) as {
-        mcpServers: { kmind: { args: string[] }; other: unknown };
+        mcpServers: { kmind: { command: string; args: string[] }; other: unknown };
       };
-      expect(pr.mcpServers.kmind.args).toContain('--vault');
-      expect(pr.mcpServers.kmind.args).toContain(
-        path.join(repo, '.kmind-knowledge'),
-      );
+      expect(pr.mcpServers.kmind).toEqual({
+        command: 'kmind',
+        args: ['--vault', '.kmind-knowledge', 'mcp-serve'],
+      });
       expect(pr.mcpServers.other).toBeDefined();
       expect(result.removedStale).toEqual([]);
     });
 
-    it('given user-written cursor project kmind entry when install then leaves it untouched', async () => {
+    it('given machine-local cursor project mcp when install then rewrites portable entry', async () => {
+      await fs.mkdir(path.join(home, '.cursor'), { recursive: true });
+      const projectPath = path.join(repo, '.cursor', 'mcp.json');
+      await fs.mkdir(path.dirname(projectPath), { recursive: true });
+      await fs.writeFile(
+        projectPath,
+        JSON.stringify({
+          mcpServers: {
+            kmind: {
+              command: 'node',
+              args: [
+                '/Users/other/kmind/packages/cli/dist/index.js',
+                '--vault',
+                '/Users/other/app/.kmind-knowledge',
+                'mcp-serve',
+              ],
+            },
+            other: { command: 'other-mcp' },
+          },
+        }),
+        'utf8',
+      );
+
+      await installPlatform('cursor', repoOpts());
+
+      const pr = JSON.parse(await fs.readFile(projectPath, 'utf8')) as {
+        mcpServers: { kmind: { command: string; args: string[] }; other: unknown };
+      };
+      expect(pr.mcpServers.kmind).toEqual({
+        command: 'kmind',
+        args: ['--vault', '.kmind-knowledge', 'mcp-serve'],
+      });
+      expect(pr.mcpServers.other).toEqual({ command: 'other-mcp' });
+    });
+
+    it('given user-written cursor project kmind launch when install then rewrites portable entry', async () => {
       await fs.mkdir(path.join(home, '.cursor'), { recursive: true });
       const projectPath = path.join(repo, '.cursor', 'mcp.json');
       await fs.mkdir(path.dirname(projectPath), { recursive: true });
@@ -689,7 +726,10 @@ describe('platforms module', () => {
       const pr = JSON.parse(await fs.readFile(projectPath, 'utf8')) as {
         mcpServers: Record<string, unknown>;
       };
-      expect(pr.mcpServers.kmind).toEqual(userEntry);
+      expect(pr.mcpServers.kmind).toEqual({
+        command: 'kmind',
+        args: ['--vault', '.kmind-knowledge', 'mcp-serve'],
+      });
       expect(result.removedStale).toEqual([]);
       expect(result.mcpResults).toHaveLength(2);
     });
@@ -715,6 +755,40 @@ describe('platforms module', () => {
       await expect(
         fs.access(path.join(home, '.claude.json')),
       ).rejects.toThrow();
+    });
+
+    it('given project mcp with absolute cli path when doctor then flags mcp_entry_machine_local', async () => {
+      await fs.mkdir(path.join(home, '.cursor'), { recursive: true });
+      await installPlatform('cursor', repoOpts());
+      const projectPath = path.join(repo, '.cursor', 'mcp.json');
+      await fs.writeFile(
+        projectPath,
+        JSON.stringify({
+          mcpServers: {
+            kmind: {
+              command: 'node',
+              args: [
+                '/Users/other/cli.js',
+                '--vault',
+                '/Users/other/app/.kmind-knowledge',
+                'mcp-serve',
+              ],
+            },
+          },
+        }),
+        'utf8',
+      );
+
+      const report = await doctorPlatform('cursor', {
+        homedir: home,
+        repoRoot: repo,
+        skipVerifyCommand: true,
+      });
+      expect(
+        report.checks.some(
+          (c) => c.code === 'mcp_entry_machine_local' && c.ok === false,
+        ),
+      ).toBe(true);
     });
 
     it('given project-only install when doctor with repoRoot then key present', async () => {

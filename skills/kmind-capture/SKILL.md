@@ -25,12 +25,13 @@ description: >-
 - **功能树**：项目 vault 根目录始终维护 **`FEATURE_TREE.md`**（init / setup agent 会 ensure）。整理前对照表盘点；capture 后把行标为 `done` + 资产 id。可用 `kmind feature-tree ensure`。
 - **写代码 / 做计划前查库（场景召回）**：需求评估、架构设计、写开发计划、改模块 / 建表 / 定方案 / 多 I/O·并发·性能类实现 / 疑似踩坑 → **必须先** `kmind_pack`（可加 `kmind_search`）。查询词用**场景**（如「串行 await」「多请求并行」「扇出限流」），禁止只用仓库名；禁止盲写导致重复造轮子。
 - **命中后用法**：把模式卡的「适用场景 / 适用边界 / 实现方式 / 红线」写入方案，再按当前仓补代码锚点。
-- **每轮评估并直接写入**：每轮对话结束都评估是否新增或更新。决策闭合、踩坑、可复用实践 → `kmind_capture_suggest` → 直接 `kmind_capture`（若 `capture.twoPhase=true` 则 `kmind_capture_propose` → `kmind_capture_commit`），不等人工确认。闲聊、格式化、单行修复、纯状态回报不写。用户不必说「记一下」。跨项目套路写入**个人经验**（`best_practice`/`pitfall`/`problem_solution`），正文必须含 `## 适用场景`、`## 适用边界` 与可核对的 `## 验证方式`。
+- **先回复，再整理知识库**：先把本轮结论完整回复给用户。仅当随后进入知识库整理时，才写「本次对话任务已结束。」再提示「接下来进入知识库整理阶段。这不影响代码和当前功能，你可以离开，也可以等待整理完成。」没有后续知识库流程时不要写这句。然后才 `kmind_capture_suggest` → `kmind_capture`（若 `capture.twoPhase=true` 则 `kmind_capture_propose` → `kmind_capture_commit`），不等人工确认。整理失败只报告整理结果，不得改写已给出的对话结论。闲聊、格式化、单行修复、纯状态回报不写，也不进入整理阶段。用户不必说「记一下」。跨项目套路写入**个人经验**（`best_practice`/`pitfall`/`problem_solution`），正文必须含 `## 适用场景`、`## 适用边界` 与可核对的 `## 验证方式`。
 - **召回可证**：套用模式后打 `kmind_recall_feedback`；周期看 `kmind_recall_stats` emptyRate。
 - 知识随 git 流动；禁止把 `raw/`、`index.db`、密钥提交进共享仓。
 - 禁止把 Skills / 工具安装说明写入业务知识卡。
 - 遵守仓库 `AGENTS.md` 中的 `<!-- kmind:agent-protocol -->` 区块。
-- **MCP 工具不可用时**：直接用等价 CLI（`kmind pack` / `kmind search` / `kmind capture-suggest` / `kmind capture`），同一 core 路径、同一质量闸门；不要因 MCP 缺失而跳过查库或放弃沉淀。
+- **MCP 工具不可用时**：若熔断文件存在且 `ok` 为 false，跳过 CLI，改直读 Markdown。否则直接用等价 CLI（`kmind pack` / `kmind search` / `kmind capture-suggest` / `kmind capture`），同一 core 路径、同一质量闸门；不要因 MCP 缺失而跳过查库或放弃沉淀。
+- **KMind 失败时只诊断一次**：会话开始先看 `.kmind-knowledge/run/agent-health.json`；损坏视为缺失。若 `ok` 为 false，本会话不调用 MCP / CLI，直读 `FEATURE_TREE.md` 与 `knowledge/`，把 `issues[].fix` 告诉用户后继续当前需求。否则 MCP / CLI 失败只诊断一次：CLI 可用则 `kmind doctor --agent --platform <当前IDE> --json --write-health`；CLI 不可用则记 `cli_missing` 并在项目库存在时写入熔断文件（完整 JSON，`ok` 为 false，含 `diagnosedAt`、`repoRoot`、`issues[].code/message/fix`）。`vault_path_required` 时用当前工作区绝对路径补一次 `vaultPath`，仍失败则提示 `kmind setup agent <当前IDE>`。禁止 clone、build 或安装 KMind。用户修好之前，不得为了查库阻塞当前需求。用户完成修复后运行 `kmind setup agent <当前IDE>` 或 `kmind doctor --agent --platform <当前IDE> --write-health` 清除熔断。
 
 ## 可迁移模式飞轮（个人经验）
 

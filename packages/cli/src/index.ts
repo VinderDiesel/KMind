@@ -48,7 +48,7 @@ import { cmdExpiry } from './commands/expiry.js';
 import { cmdCoverage } from './commands/coverage.js';
 import { cmdInventory } from './commands/inventory.js';
 import { cmdRecallStats } from './commands/recall-stats.js';
-import { cmdDoctor } from './commands/doctor.js';
+import { cmdDoctor, cmdDoctorAgent } from './commands/doctor.js';
 import { cmdRecallFeedback } from './commands/recall-feedback.js';
 import { cmdEvalContent, cmdEvalRun } from './commands/eval.js';
 import {
@@ -935,9 +935,20 @@ program
   .description(
     'Dual-vault readiness: personal vault, mine repos, schedules, daemon, recall, evolution open',
   )
-  .action(async () => {
+  .option('--agent', 'One-shot Agent diagnosis (PATH, project MCP, locator, index)')
+  .option('--platform <id>', 'Platform id for --agent diagnosis')
+  .option('--write-health', 'Write or clear .kmind-knowledge/run/agent-health.json after --agent')
+  .action(async (cmdOpts: { agent?: boolean; platform?: string; writeHealth?: boolean }) => {
     const opts = program.opts<{ json?: boolean; vault?: string }>();
     try {
+      if (cmdOpts.agent) {
+        await cmdDoctorAgent({
+          json: opts.json,
+          platform: cmdOpts.platform ?? 'cursor',
+          writeHealth: cmdOpts.writeHealth,
+        });
+        return;
+      }
       const ctx = await resolveContext({ vault: opts.vault, json: opts.json });
       await cmdDoctor(ctx);
       ctx.store.close();

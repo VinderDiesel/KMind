@@ -51,6 +51,14 @@ describe('resolveVaultRoot', () => {
   it('given repo root when projectVaultPath then joins dirname', () => {
     expect(projectVaultPath(dir)).toBe(path.join(dir, PROJECT_VAULT_DIRNAME));
   });
+
+  it('given relative explicit vault and repo cwd when resolve then opens project vault', async () => {
+    const resolved = await resolveVaultRoot({
+      explicit: '.kmind-knowledge',
+      cwd: dir,
+    });
+    expect(resolved).toBe(path.join(dir, '.kmind-knowledge'));
+  });
 });
 
 describe('defaultPersonalVaultPath', () => {

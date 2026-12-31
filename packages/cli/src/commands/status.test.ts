@@ -41,7 +41,27 @@ describe('collectReadyStatus', () => {
     expect(snap.vault.exists).toBe(true);
     expect(snap.ready).toBe(true);
     expect(snap.mcpPin.pinned).toBe(false);
-    expect(snap.next).toMatch(/setup agent|project pin/i);
+    expect(snap.next).toMatch(/kmind setup agent|kmind doctor --agent/i);
+  });
+
+  it('given portable project mcp when status then does not demand absolute pin', async () => {
+    const vaultPath = path.join(dir, PROJECT_VAULT_DIRNAME);
+    await createVault(vaultPath).init();
+    mkdirSync(path.join(dir, '.cursor'), { recursive: true });
+    writeFileSync(
+      path.join(dir, '.cursor', 'mcp.json'),
+      JSON.stringify({
+        mcpServers: {
+          kmind: {
+            command: 'kmind',
+            args: ['--vault', '.kmind-knowledge', 'mcp-serve'],
+          },
+        },
+      }),
+      'utf8',
+    );
+    const snap = await collectReadyStatus({ cwd: dir });
+    expect(snap.next).not.toMatch(/project pin/i);
   });
 
   it('given vault and pinned mcp when status then ready', async () => {

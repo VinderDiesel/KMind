@@ -2,6 +2,8 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import {
   createVault,
+  isKmindProjectLaunch,
+  isMachineLocalKmindEntry,
   PROJECT_VAULT_DIRNAME,
   projectVaultPath,
   resolveVaultRoot,
@@ -30,6 +32,8 @@ export interface StatusOptions {
 export interface McpPinStatus {
   checked: boolean;
   pinned: boolean;
+  /** True when the project MCP entry is the portable `kmind --vault .kmind-knowledge` launch. */
+  portable: boolean;
   configPath: string | null;
   vaultInArgs: string | null;
   expectedVault: string | null;
@@ -93,6 +97,7 @@ export async function collectReadyStatus(
     : {
         checked: false,
         pinned: true,
+        portable: false,
         configPath: null,
         vaultInArgs: null,
         expectedVault: null,
@@ -178,6 +183,7 @@ async function inspectProjectMcpPin(
     return {
       checked: true,
       pinned: false,
+      portable: false,
       configPath: null,
       vaultInArgs: null,
       expectedVault,
@@ -187,13 +193,20 @@ async function inspectProjectMcpPin(
   try {
     const raw = await fs.readFile(configPath, 'utf8');
     const parsed = JSON.parse(raw) as {
-      mcpServers?: Record<string, { args?: unknown }>;
+      mcpServers?: Record<string, unknown>;
     };
-    const args = parsed.mcpServers?.kmind?.args;
+    const entry = parsed.mcpServers?.kmind;
+    const portable =
+      isKmindProjectLaunch(entry) && !isMachineLocalKmindEntry(entry);
+    const args =
+      entry && typeof entry === 'object' && !Array.isArray(entry)
+        ? (entry as { args?: unknown }).args
+        : undefined;
     if (!Array.isArray(args)) {
       return {
         checked: true,
-        pinned: false,
+        pinned: portable,
+        portable,
         configPath,
         vaultInArgs: null,
         expectedVault,
@@ -201,16 +214,24 @@ async function inspectProjectMcpPin(
     }
     const strArgs = args.map(String);
     const vaultFlag = strArgs.indexOf('--vault');
-    const vaultInArgs =
+    const vaultArg =
       vaultFlag >= 0 && vaultFlag + 1 < strArgs.length
-        ? path.resolve(strArgs[vaultFlag + 1]!)
+        ? strArgs[vaultFlag + 1]!
         : null;
+    const vaultInArgs =
+      vaultArg === null
+        ? null
+        : path.isAbsolute(vaultArg)
+          ? path.resolve(vaultArg)
+          : path.resolve(gitRoot, vaultArg);
     const pinned =
-      vaultInArgs !== null &&
-      path.resolve(vaultInArgs) === path.resolve(expectedVault);
+      portable ||
+      (vaultInArgs !== null &&
+        path.resolve(vaultInArgs) === path.resolve(expectedVault));
     return {
       checked: true,
       pinned,
+      portable,
       configPath,
       vaultInArgs,
       expectedVault,
@@ -219,6 +240,7 @@ async function inspectProjectMcpPin(
     return {
       checked: true,
       pinned: false,
+      portable: false,
       configPath,
       vaultInArgs: null,
       expectedVault,
@@ -257,8 +279,8 @@ function buildNextHint(input: {
   if (!input.exists) {
     return 'Run `kmind setup` (git repo → project vault) or `kmind setup --personal`';
   }
-  if (input.project && !input.mcpPin.pinned) {
-    return 'Global MCP needs the platform session locator (and optional project pin) — run `kmind setup agent <platform> --project-path .`';
+  if (input.project && !input.mcpPin.pinned && !input.mcpPin.portable) {
+    return 'Global MCP needs the platform session locator — run `kmind setup agent <platform> --project-path .` or `kmind doctor --agent`';
   }
   if (input.mcpDaemon.running && input.mcpDaemon.healthOk === false) {
     return 'MCP HTTP daemon is up but /health failed — check `kmind mcp-serve --status` / logs, or `kmind mcp-serve --stop` then restart';

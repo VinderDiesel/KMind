@@ -22,6 +22,7 @@ export {
   type AnchorRow,
   type EntityRow,
 } from './storage/sqlite-store.js';
+export { ensureVaultIndex } from './storage/ensure-index.js';
 export { BlobStore } from './storage/blob-store.js';
 export { FieldEncryption } from './storage/encryption.js';
 
@@ -330,6 +331,17 @@ export {
 export { runHealthCheck, type HealthReport } from './health/checker.js';
 export type { HealthIssue } from './health/rules/expiry.js';
 export {
+  collectAgentHealth,
+  agentHealthFilePath,
+  readAgentHealthFile,
+  writeAgentHealthFile,
+  clearAgentHealthFile,
+  type AgentHealthCode,
+  type AgentHealthIssue,
+  type AgentHealthReport,
+  type CollectAgentHealthOptions,
+} from './health/agent-health.js';
+export {
   Exporter,
   EXPORT_FORMAT_VERSION,
   initGitRepo,
@@ -371,7 +383,9 @@ export {
   upsertPluginLedgerEntry,
   removePluginLedgerEntry,
   buildKmindMcpEntry,
+  isKmindProjectLaunch,
   isKmindStdioEntryForCli,
+  isMachineLocalKmindEntry,
   installCursorVaultHook,
   uninstallCursorVaultHook,
   mergeCursorVaultHookConfig,
@@ -397,6 +411,7 @@ export {
   type MergeMcpOptions,
   type MergeMcpResult,
   type BuildKmindMcpEntryOptions,
+  type McpLaunchMode,
   type InstallPlatformOptions,
   type InstallPlatformResult,
   type CursorVaultHookOptions,
